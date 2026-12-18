@@ -49,3 +49,20 @@ class AuthTest(TestCase):
         self.assertIs(agent._hf_client(), client.return_value)
         client.assert_called_once_with(api_key="hf_mock")
         run.assert_called_once()
+
+    def test_safe_cli_errors(self, run, *_):
+        for diagnostic, expected in [
+            (b"cannot connect to 1Password app", "Cannot connect"),
+            (b"authorization prompt dismissed", "declined"),
+            (b"No accounts configured", "No connected"),
+            (b"isn't an item", "could not find"),
+            (b"multiple items", "Multiple"),
+            (b"unknown", "exit 1"),
+        ]:
+            with self.subTest(expected=expected):
+                run.return_value = subprocess.CompletedProcess([], 1, b"hf_mock", diagnostic + b" hf_mock")
+                with self.assertRaises(RuntimeError) as err:
+                    hf_token()
+                self.assertIn(expected, str(err.exception))
+                self.assertIn("HF_BROWSER", str(err.exception))
+                self.assertNotIn("hf_mock", str(err.exception))

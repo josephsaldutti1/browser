@@ -6,6 +6,22 @@ import subprocess
 import sys
 
 
+def _op_error(stderr, code):
+    # Never forward raw CLI diagnostics to the agent log or phone remote.
+    error = stderr.lower()
+    if b"cannot connect" in error or b"connecting to desktop app" in error:
+        return "Cannot connect to 1Password on Windows. Open and unlock the desktop app, then retry."
+    if b"no accounts" in error or b"not signed in" in error:
+        return "No connected 1Password account. Enable CLI integration in Windows 1Password."
+    if any(word in error for word in (b"dismissed", b"denied", b"cancel", b"rejected")):
+        return "1Password authorization was declined or cancelled."
+    if b"multiple" in error or b"more than one" in error:
+        return "Multiple 1Password matches. Specify the vault and field with HF_OP_REF."
+    if any(word in error for word in (b"not found", b"isn't an item", b"not an item", b"no item", b"does not exist")):
+        return "1Password could not find the requested item or field. Check the vault and HF_OP_REF."
+    return f"1Password CLI failed (exit {code}). Check desktop integration and the selected field."
+
+
 def _read_op(cli, ref):
     args = (["read", ref] if ref else
             ["item", "get", "HF_BROWSER", "--fields", "type=concealed",
@@ -18,8 +34,9 @@ def _read_op(cli, ref):
     except OSError:
         raise RuntimeError("Cannot launch 1Password CLI. Check the configured op.exe path.") from None
     if result.returncode:
-        raise RuntimeError("1Password did not return HF_BROWSER. Check desktop approval, "
-                           "CLI integration and the item name or HF_OP_REF.")
+        target = "HF_OP_REF" if ref else "HF_BROWSER"
+        reason = _op_error(result.stderr, result.returncode)
+        raise RuntimeError(f"1Password lookup for {target} failed. {reason}")
     try:
         raw = result.stdout.decode("utf-8-sig").strip()
         data = raw if ref else json.loads(raw)
