@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Agent">
+<meta name="theme-color" content="#0d0b14">
+<link rel="manifest" href="/manifest.json?key=__KEY__">
+<link rel="apple-touch-icon" href="/icon.png">
+<title>AgentBrowser</title>
+<style>
+  :root { --bg:#0d0b14; --panel:#15121f; --line:#2a2540; --fg:#e4e4e7; --dim:#8b8794;
+          --purple:#a78bfa; --green:#4ade80; --red:#f87171; }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin:0; height:100%; background:var(--bg); color:var(--fg);
+               font:16px -apple-system, system-ui, sans-serif; }
+  body { display:flex; flex-direction:column;
+         padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom); }
+  header { display:flex; align-items:center; gap:10px; padding:12px 14px 4px; }
+  header img { width:28px; height:28px; border-radius:7px; }
+  header h1 { font-size:17px; margin:0; flex:1; letter-spacing:.2px; }
+  #conn { width:9px; height:9px; border-radius:50%; background:var(--red); }
+  #conn.on { background:var(--green); }
+  #usage { padding:0 14px 4px; font:11px ui-monospace, Menlo, monospace; color:var(--dim);
+           white-space:pre; overflow-x:auto; }
+  #log { flex:1; overflow-y:auto; padding:8px 14px 12px;
+         font:12.5px/1.45 ui-monospace, Menlo, monospace; white-space:pre-wrap; word-break:break-word; }
+  .claude { color:var(--purple); } .error { color:var(--red); } .result { color:var(--green); }
+  .dim { color:var(--dim); } .user { color:#fff; font-weight:600; margin-top:10px; }
+  .shot { margin:8px 0 4px; } .shot img { width:100%; border-radius:10px; border:1px solid var(--line); }
+  .shot a { color:var(--dim); font-size:12px; }
+  footer { padding:8px 12px 10px; border-top:1px solid var(--line); background:var(--bg); }
+  .row { display:flex; gap:8px; align-items:flex-end; }
+  textarea { flex:1; resize:none; min-height:44px; max-height:140px; padding:11px 12px;
+             background:var(--panel); color:var(--fg); border:1px solid var(--line); border-radius:12px;
+             font:16px -apple-system, system-ui, sans-serif; outline:none; }
+  textarea:focus { border-color:var(--purple); }
+  button { border:0; border-radius:12px; font:600 16px -apple-system, system-ui, sans-serif;
+           padding:0 16px; height:44px; background:var(--purple); color:#0d0b14; }
+  button.stop { background:var(--red); }
+  button.ghost { background:var(--panel); color:var(--fg); border:1px solid var(--line); }
+  .opts { display:flex; gap:8px; margin-top:8px; }
+  select { flex:1; height:34px; background:var(--panel); color:var(--fg); border:1px solid var(--line);
+           border-radius:9px; padding:0 8px; font-size:14px; }
+  #sheet { position:fixed; inset:0; background:rgba(0,0,0,.55); display:none; align-items:flex-end; }
+  #sheet.show { display:flex; }
+  .card { width:100%; background:var(--panel); border-top:1px solid var(--line);
+          border-radius:18px 18px 0 0; padding:18px 16px calc(16px + env(safe-area-inset-bottom)); }
+  .card h2 { margin:0 0 8px; font-size:17px; color:var(--purple); }
+  .card p { margin:0 0 14px; line-height:1.4; word-break:break-word; }
+  .card .row button { flex:1; }
+  .card input { width:100%; height:44px; margin-bottom:12px; padding:0 12px; border-radius:10px;
+                border:1px solid var(--line); background:var(--bg); color:var(--fg); font-size:16px; }
+</style>
+</head>
+<body>
+<header><img src="/icon.png" alt=""><h1>AgentBrowser</h1>
+  <button class="ghost" id="pageBtn" style="height:32px;font-size:14px;padding:0 10px">Page</button>
+  <span id="conn" title="connection"></span></header>
+<div id="usage">tokens: none yet</div>
+<div id="log"></div>
+<footer>
+  <div class="row">
+    <textarea id="text" rows="1" placeholder="What should the agent do?" enterkeyhint="send"></textarea>
+    <button id="go">Go</button>
+  </div>
+  <div class="opts"><select id="model"></select><select id="effort"></select></div>
+</footer>
+<div id="sheet"><div class="card">
+  <h2 id="qTitle"></h2><p id="qText"></p>
+  <input id="qInput" autocomplete="off">
+  <div class="row"><button class="ghost" id="qNo">Deny</button><button id="qYes">Allow</button></div>
+</div></div>
+<script>
+const KEY = "__KEY__";
+const $ = id => document.getElementById(id);
+const logEl = $("log");
+let busy = false, current = null;
+
+function api(path, body) {
+  return fetch(path, { method: body ? "POST" : "GET", headers: { "X-Key": KEY, "Content-Type": "application/json" },
+                       body: body ? JSON.stringify(body) : undefined });
+}
+function line(text, cls) {
+  const near = logEl.scrollHeight - logEl.scrollTop - logEl.clientHeight < 80;
+  const d = document.createElement("div");
+  if (cls) d.className = cls;
+  d.textContent = text;
+  logEl.appendChild(d);
+  if (near) logEl.scrollTop = logEl.scrollHeight;
+  return d;
+}
+function showShot(url) {
+  const box = document.createElement("div"); box.className = "shot";
+  const src = "/screenshot?key=" + KEY + "&t=" + Date.now();
+  const img = document.createElement("img"); img.src = src;
+  img.onload = () => logEl.scrollTop = logEl.scrollHeight;
+  img.onerror = () => { box.remove(); line("(no page to show yet)", "dim"); };
+  const a = document.createElement("a"); a.href = src; a.target = "_blank";
+  a.textContent = (url || "") + "  (tap to zoom)";
+  a.prepend(img); box.appendChild(a); logEl.appendChild(box);
+}
+function setBusy(b) {
+  busy = b;
+  $("go").textContent = b ? "Stop" : "Go";
+  $("go").className = b ? "stop" : "";
+}
+function ask(ev) {
+  current = ev;
+  $("qTitle").textContent = ev.title;
+  $("qText").textContent = ev.text;
+  const text = ev.kind === "text";
+  $("qInput").style.display = text ? "block" : "none";
+  $("qInput").value = "";
+  $("qYes").textContent = text ? "Send" : "Allow";
+  $("qNo").textContent = text ? "Skip" : "Deny";
+  $("sheet").classList.add("show");
+  if (text) setTimeout(() => $("qInput").focus(), 50);
+  if (navigator.vibrate) navigator.vibrate(80);
+}
+function reply(yes) {
+  if (!current) return;
+  const value = current.kind === "text" ? (yes ? $("qInput").value : "") : yes;
+  api("/answer", { qid: current.qid, value });
+  $("sheet").classList.remove("show"); current = null;
+}
+$("qYes").onclick = () => reply(true);
+$("qNo").onclick = () => reply(false);
+$("qInput").onkeydown = e => { if (e.key === "Enter") reply(true); };
+
+function handle(ev) {
+  switch (ev.type) {
+    case "log": line(ev.text, ev.tag); break;
+    case "user": line("> " + ev.text, "user"); line(`  (${ev.model}, effort ${ev.effort})`, "dim"); break;
+    case "usage": showUsage(ev); break;
+    case "busy": setBusy(ev.value); break;
+    case "ask": ask(ev); break;
+    case "answered": if (current && current.qid === ev.qid) { $("sheet").classList.remove("show"); current = null; } break;
+    case "done": if (ev.url) showShot(ev.url); break;
+  }
+}
+
+function showUsage(u) {
+  $("usage").textContent = `this request: ${u.request}\nsince start:  ${u.total}`;
+}
+
+async function go() {
+  if (busy) { api("/stop", {}); return; }
+  const text = $("text").value.trim();
+  if (!text) return;
+  localStorage.model = $("model").value; localStorage.effort = $("effort").value;
+  const r = await api("/run", { text, model: $("model").value, effort: $("effort").value });
+  if (r.ok) { $("text").value = ""; autosize(); $("text").blur(); }
+  else line("could not start: " + (await r.text()), "error");
+}
+$("go").onclick = go;
+$("text").onkeydown = e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); go(); } };
+function autosize() { const t = $("text"); t.style.height = "auto"; t.style.height = Math.min(t.scrollHeight, 140) + "px"; }
+$("text").oninput = autosize;
+$("pageBtn").onclick = () => showShot("current page");
+
+async function init() {
+  const s = await (await api("/state")).json();
+  for (const [id, list, def] of [["model", s.models, s.default_model], ["effort", s.efforts, "medium"]]) {
+    for (const v of list) $(id).add(new Option(v, v));
+    $(id).value = list.includes(localStorage[id]) ? localStorage[id] : def;
+  }
+  if (s.usage) showUsage(s.usage);
+  setBusy(s.busy);
+  const es = new EventSource("/events?key=" + KEY);
+  es.onopen = () => $("conn").classList.add("on");
+  es.onerror = () => $("conn").classList.remove("on");
+  es.onmessage = e => handle(JSON.parse(e.data));
+}
+init();
+</script>
+</body>
+</html>

@@ -1,0 +1,19 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+dev-venv/
+
+# PyInstaller output
+build/
+dist/
+*.spec
+
+# Local test output (can contain personal page text)
+agent_view.json
+
+# Secrets and local config, in case they ever land here
+.env
+remote.json
+config.json
