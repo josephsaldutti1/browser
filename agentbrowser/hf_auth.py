@@ -1,4 +1,5 @@
 """Resolve the HF credential outside Chromium and the model conversation."""
+import asyncio
 import json
 import os
 import re
@@ -23,46 +24,17 @@ def _op_error(stderr, code):
     return f"1Password CLI failed (exit {code}). Check desktop integration and the selected field."
 
 
-def _extract_token(data, label=None):
-    """Recognize named API credentials and ignore unrelated plain text."""
-    if isinstance(data, dict) and "fields" in data:
-        data = data["fields"]
-    fields = data if isinstance(data, list) else [data]
-    candidates = set()
-    matched = False
-    for field in fields:
-        if isinstance(field, str):
-            field = {"value": field}
-        if not isinstance(field, dict):
-            continue
-        name = field.get("label") or field.get("id") or ""
-        if label and name and name.casefold() != label.casefold():
-            continue
-        key = re.sub("[^a-z0-9]", "", name.casefold())
-        named = key in {"credential", "apikey", "apitoken", "token", "hftoken", "hfbrowser", "accesstoken"}
-        if not (label or named) and field.get("type", "").upper() == "STRING":
-            continue
-        matched = True
-        value = field.get("value")
-        if isinstance(value, str) and re.fullmatch(r"hf_[A-Za-z0-9_-]+", value.strip()):
-            candidates.add(value.strip())
-    if len(candidates) == 1:
-        return next(iter(candidates))
-    if candidates:
-        raise RuntimeError("Multiple Hugging Face tokens matched. Set HF_OP_FIELD or HF_OP_REF.")
-    if not matched:
-        raise RuntimeError("No matching 1Password field. Set HF_OP_FIELD to the exact field label.")
-    raise RuntimeError("No matching field contains a standalone hf_ token. Check the field in 1Password.")
-
-
-def _read_op(cli, ref):
-    label = None if ref else os.getenv("HF_OP_FIELD")
-    if label and "," in label:
-        raise RuntimeError("Use HF_OP_REF for field labels containing commas.")
-    selector = f"label={label}" if label else "type=concealed,type=string"
-    args = (["read", ref] if ref else
-            ["item", "get", "HF_BROWSER", "--fields", selector,
-             "--format=json", "--reveal"])
+def _load_fields(cli, ref):
+    item = "HF_BROWSER"
+    vault = []
+    if ref:
+        parts = ref.removeprefix("op://").split("/")
+        if not ref.startswith("op://") or len(parts) < 3 or not all(parts[:3]):
+            raise RuntimeError("HF_OP_REF must be an op://vault/item/field reference.")
+        item = parts[1]
+        vault = ["--vault", parts[0]]
+    args = ["item", "get", item, *vault, "--fields", "type=concealed,type=string",
+            "--format=json", "--reveal"]
     try:
         result = subprocess.run([cli, *args], capture_output=True, timeout=120,
                                 stdin=subprocess.DEVNULL)
@@ -75,25 +47,63 @@ def _read_op(cli, ref):
         reason = _op_error(result.stderr, result.returncode)
         raise RuntimeError(f"1Password lookup for {target} failed. {reason}")
     try:
-        raw = result.stdout.decode("utf-8-sig").strip()
-        data = raw if ref else json.loads(raw)
+        data = json.loads(result.stdout.decode("utf-8-sig"))
     except ValueError:
-        raise RuntimeError("Unexpected 1Password output. Set HF_OP_REF to the exact field.") from None
-    return _extract_token(data, label)
+        raise RuntimeError("Unexpected 1Password field list.") from None
+    if isinstance(data, dict) and "fields" in data:
+        data = data["fields"]
+    fields = data if isinstance(data, list) else [data]
+    choices = []
+    for field in fields:
+        if not isinstance(field, dict):
+            continue
+        section = (field.get("section") or {}).get("label")
+        label = field.get("label") or field.get("id") or "Unnamed field"
+        title = " / ".join(filter(None, (item, section, label)))
+        title = re.sub(r"hf_[A-Za-z0-9_-]+", "[hidden]", " ".join(title.split()))
+        choices.append((title, field.get("value")))
+    return choices
+
+
+async def numbered_picker(labels, ask):
+    lines = [f"{i}. {label}" for i, label in enumerate(labels, 1)]
+    prompt = "\n".join(["Choose a Hugging Face field in 1Password", *lines,
+                        "Enter a number, R to refresh, or blank to cancel. "])
+    while True:
+        answer = (await ask(prompt) or "").strip()
+        if not answer:
+            return None
+        if answer.lower() == "r":
+            return "refresh"
+        if answer.isdecimal() and len(answer) < 8 and 1 <= int(answer) <= len(labels):
+            return int(answer) - 1
+
+
+async def console_picker(labels):
+    from .agent import ask_console
+    return await numbered_picker(labels, lambda prompt: asyncio.to_thread(ask_console, prompt))
 
 
 def _cli_path():
     return Path.home() / ".config/agentbrowser/op-path"
 
 
-def hf_token():
+async def hf_token(choose=console_picker):
     ref = os.getenv("HF_OP_REF")
     path = _cli_path()
     if ref or path.is_file():
-        if ref and not ref.startswith("op://"):
-            raise RuntimeError("HF_OP_REF must be a 1Password secret reference.")
         cli = path.read_text().strip() if path.is_file() else "op.exe"
-        return _read_op(cli, ref)
+        while True:
+            fields = await asyncio.to_thread(_load_fields, cli, ref)
+            index = await choose([title for title, _ in fields])
+            if index == "refresh":
+                continue
+            if type(index) is not int or not 0 <= index < len(fields):
+                raise RuntimeError("1Password field selection cancelled.")
+            value = fields[index][1]
+            if isinstance(value, str) and re.fullmatch(r"hf_[A-Za-z0-9_-]+", value.strip()):
+                return value.strip()
+            raise RuntimeError("The selected field must contain a standalone hf_ token.")
     token = os.getenv("HF_TOKEN")
     if not token:
         raise RuntimeError("Configure 1Password or set HF_TOKEN (see README).")
@@ -103,7 +113,7 @@ def hf_token():
 def main():
     from huggingface_hub import HfApi
     try:
-        token = hf_token()
+        token = asyncio.run(hf_token())
     except RuntimeError as exc:
         sys.exit(str(exc))
     try:

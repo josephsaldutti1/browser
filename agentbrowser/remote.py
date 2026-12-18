@@ -64,7 +64,7 @@ class Remote:
         self.pending: dict[str, asyncio.Future] = {}
         self.task: asyncio.Task | None = None
         self.session = AgentSession(client, self.log, self.ask, self.approve,
-                                    on_usage=self.usage)
+                                    on_usage=self.usage, pick_field=self.pick_field)
         self.last_usage: dict | None = None
 
     def usage(self, request: dict, total: dict) -> None:
@@ -92,6 +92,10 @@ class Remote:
         finally:
             self.pending.pop(qid, None)
             self.emit(type="answered", qid=qid)
+
+    async def pick_field(self, labels):
+        from .hf_auth import numbered_picker
+        return await numbered_picker(labels, lambda text: self._question("text", "1Password", text))
 
     async def ask(self, prompt: str) -> str:
         prompt = prompt.strip()

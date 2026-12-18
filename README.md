@@ -72,16 +72,26 @@ mkdir -p ~/.config/agentbrowser
 command -v op.exe > ~/.config/agentbrowser/op-path
 ```
 
-The file holds only the executable path. When configured, Hugging Face requests
-use the Windows CLI to find a standalone `hf_` token in `HF_BROWSER`.
-The app checks named token fields such as `credential` or `API key` (including
-text fields) and concealed fields. Multiple distinct tokens require an explicit selection. To select a specific field,
-run `export HF_OP_FIELD='credential'` or `export HF_OP_FIELD='API key'` before
-starting the app. Use the exact label, never the token. For duplicate item
-titles or fields in sections, `HF_OP_REF` takes precedence. To use it,
-set the exact secret reference in the launching shell, for example
-`export HF_OP_REF='op://Private/HF_BROWSER/token'`. Use your actual vault and field.
-A declined or failed lookup stops the request even if HF_TOKEN is set.
+The file holds only the executable path. Each Hugging Face task using
+1Password asks you to choose a field from `HF_BROWSER`, even for one field.
+The desktop app starts with no selection. Select a field and click **Use field**.
+In the terminal or phone remote, enter its number. **Cancel** or a blank reply
+stops the task without using a fallback. Windows controls when it asks for
+desktop authentication, separately from this picker.
+
+To add another credential, create a token at Hugging Face and save it as a
+new, distinctly named concealed field on `HF_BROWSER` in 1Password. Choose
+**Refresh** (or enter `R`) to reload the list. Use a standalone `hf_` token.
+The CLI returns text and concealed fields to the local app in memory. Only
+item, section and field names appear in the picker, including on the phone
+remote. Keep secrets out of labels. Only the selected token goes to the client.
+
+`HF_OP_FIELD` no longer preselects a field. To target another vault or item,
+`HF_OP_REF` still accepts a reference like `op://Private/HF_BROWSER/credential`.
+Only its vault and item determine the list. The field choice is always yours.
+A standalone `HF_TOKEN` environment setup without 1Password has no field picker.
+
+To try the picker and check the selected credential, run
 
 ```bash
 python -m agentbrowser.hf_auth

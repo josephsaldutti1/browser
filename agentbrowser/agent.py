@@ -178,7 +178,7 @@ def ask_console(prompt: str) -> str:
 class BrowserAgent:
     def __init__(self, browser: AgentBrowser, client, effort: str = "high",
                  max_steps: int = 40, log=print, model: str = MODEL,
-                 ask=None, approve=None, on_usage=None):
+                 ask=None, approve=None, on_usage=None, pick_field=None):
         """ask: async (prompt) -> answer str.  approve: async (item, url, fields) -> bool,
         for 1Password fills. Both default to prompts in this terminal.
         on_usage(input_tokens, output_tokens, cost_usd_or_None) after every model call."""
@@ -194,7 +194,7 @@ class BrowserAgent:
         self.log = log
         self.last_snapshot: dict | None = None
         self._op = None
-        self._hf = None
+        self.pick_field = pick_field
 
     # ---- tools -------------------------------------------------------------
     async def _autofill(self, item_title: str):
@@ -321,12 +321,11 @@ class BrowserAgent:
         return f"Stopped after {self.max_steps} steps without finishing."
 
     # ---- Hugging Face (OpenAI-style chat completions with tools) -------------
-    def _hf_client(self):
-        if self._hf is None:
-            from huggingface_hub import InferenceClient
-            from .hf_auth import hf_token
-            self._hf = InferenceClient(api_key=hf_token())
-        return self._hf
+    async def _hf_client(self):
+        from huggingface_hub import InferenceClient
+        from .hf_auth import console_picker, hf_token
+        token = await hf_token(self.pick_field or console_picker)
+        return InferenceClient(api_key=token)
 
     @staticmethod
     def _trim(messages: list) -> None:
@@ -337,7 +336,7 @@ class BrowserAgent:
             m["content"] = m["content"].split("\n", 1)[0] + "  (older page snapshot removed)"
 
     async def _run_hf(self, task: str) -> str:
-        client = await asyncio.to_thread(self._hf_client)
+        client = await self._hf_client()
         tools = [{"type": "function", "function": {"name": t["name"], "description": t["description"],
                                                    "parameters": t["input_schema"]}} for t in TOOLS]
         messages = [{"role": "system", "content": SYSTEM}, {"role": "user", "content": task}]

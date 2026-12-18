@@ -29,6 +29,52 @@ BG, PANEL, FG, DIM = "#0d0b14", "#15121f", "#e4e4e7", "#8b8794"
 PURPLE, GREEN, RED = "#a78bfa", "#4ade80", "#f87171"
 
 
+class FieldPicker(simpledialog.Dialog):
+    def __init__(self, parent, labels):
+        self.labels = labels
+        super().__init__(parent, "1Password · Hugging Face")
+
+    def body(self, master):
+        tk.Label(master, text="Choose a field for this task", font=("TkDefaultFont", 13, "bold")).pack(anchor="w")
+        tk.Label(master, text="Add or edit fields in 1Password, then refresh.").pack(anchor="w", pady=6)
+        frame = tk.Frame(master)
+        frame.pack(fill="both", expand=True)
+        self.listbox = tk.Listbox(frame, width=62, height=min(10, max(4, len(self.labels))),
+                                  exportselection=False, activestyle="dotbox")
+        scroll = tk.Scrollbar(frame, command=self.listbox.yview)
+        scroll.pack(side="right", fill="y")
+        self.listbox.configure(yscrollcommand=scroll.set)
+        self.listbox.pack(side="left", fill="both", expand=True)
+        for i, label in enumerate(self.labels, 1):
+            self.listbox.insert("end", f"{i}. {label}")
+        if not self.labels:
+            tk.Label(master, text="No fields found. Add a text or concealed field.").pack()
+        self.listbox.bind("<Double-Button-1>", self.ok)
+        return self.listbox
+
+    def buttonbox(self):
+        bar = tk.Frame(self)
+        bar.pack(fill="x", padx=8, pady=8)
+        tk.Button(bar, text="Refresh", command=self.refresh).pack(side="left")
+        self.use = tk.Button(bar, text="Use field", command=self.ok, state="disabled")
+        self.use.pack(side="right")
+        tk.Button(bar, text="Cancel", command=self.cancel).pack(side="right", padx=8)
+        self.listbox.bind("<<ListboxSelect>>", lambda _: self.use.configure(
+            state="normal" if self.listbox.curselection() else "disabled"))
+        self.bind("<Return>", self.ok)
+        self.bind("<Escape>", self.cancel)
+
+    def refresh(self):
+        self.result = "refresh"
+        self.cancel()
+
+    def validate(self):
+        return bool(self.listbox.curselection())
+
+    def apply(self):
+        self.result = self.listbox.curselection()[0]
+
+
 class Worker:
     """Owns the asyncio loop (browser + agent) on a background thread."""
 
@@ -36,7 +82,7 @@ class Worker:
         self.app, self.model, self.effort = app, model, effort
         self.loop = asyncio.new_event_loop()
         self.task: asyncio.Task | None = None
-        self.session = AgentSession(None, app.log, self._ask, self._approve,
+        self.session = AgentSession(None, app.log, self._ask, self._approve, pick_field=self.pick_field,
                                     on_usage=lambda r, t: app.call(lambda: app.show_usage(r, t)))
         threading.Thread(target=self.loop.run_forever, daemon=True).start()
 
@@ -74,6 +120,9 @@ class Worker:
             app.call(app.idle)
 
     # ---- dialogs (run on the Tk thread, awaited here) --------------------
+    async def pick_field(self, labels):
+        return await self.app.dialog(lambda: FieldPicker(self.app.root, labels).result)
+
     async def _ask(self, prompt: str) -> str:
         prompt = prompt.strip()
         if "[y/N]" in prompt:
