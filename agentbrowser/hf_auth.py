@@ -6,6 +6,7 @@ import re
 from pathlib import Path
 import subprocess
 import sys
+from tempfile import NamedTemporaryFile
 
 
 def _op_error(stderr, code):
@@ -105,20 +106,54 @@ def _cli_path():
     return Path.home() / ".config/agentbrowser/op-path"
 
 
-async def hf_token(choose=console_picker):
+def desktop_preference():
+    return Path.home() / ".config/agentbrowser/hf-item.json"
+
+
+def read_preference(path):
+    if not path or not path.is_file():
+        return {}
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        if isinstance(data, dict) and isinstance(data.get("label"), str):
+            return data
+    except (ValueError, OSError):
+        pass
+    return {}
+
+
+def save_preference(path, label, item_id, vault_id):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with NamedTemporaryFile("w", encoding="utf-8", dir=path.parent, delete=False) as f:
+        json.dump({"label": label, "item_id": item_id, "vault_id": vault_id}, f)
+    Path(f.name).replace(path)
+
+
+async def hf_token(choose=console_picker, *, preference=None, change=False):
     ref = os.getenv("HF_OP_REF")
     path = _cli_path()
     if ref or path.is_file():
         cli = path.read_text().strip() if path.is_file() else "op.exe"
+        saved = {} if change else read_preference(preference)
+        if saved.get("item_id") and saved.get("vault_id"):
+            return await asyncio.to_thread(_item_token, cli, saved["item_id"], saved["vault_id"])
         while True:
             items = await asyncio.to_thread(_items, cli)
-            index = await choose([title for title, _, _ in items])
+            # Resolve a title-only preference once. Never guess across vaults.
+            matches = [i for i, (label, _, _) in enumerate(items)
+                       if label.rsplit(" · ", 1)[0] == saved.get("label")]
+            index = matches[0] if len(matches) == 1 else await choose([title for title, _, _ in items])
             if index == "refresh":
                 continue
             if type(index) is not int or not 0 <= index < len(items):
                 raise RuntimeError("1Password item selection cancelled.")
-            _, item_id, vault_id = items[index]
-            return await asyncio.to_thread(_item_token, cli, item_id, vault_id)
+            label, item_id, vault_id = items[index]
+            token = await asyncio.to_thread(_item_token, cli, item_id, vault_id)
+            if preference:
+                save_preference(preference, label, item_id, vault_id)
+            return token
+    if change:
+        raise RuntimeError("Configure the 1Password CLI before choosing a saved item.")
     token = os.getenv("HF_TOKEN")
     if not token:
         raise RuntimeError("Configure 1Password or set HF_TOKEN (see README).")

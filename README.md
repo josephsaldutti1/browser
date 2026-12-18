@@ -111,12 +111,17 @@ mkdir -p ~/.config/agentbrowser
 command -v op.exe > ~/.config/agentbrowser/op-path
 ```
 
-The file holds only the executable path. Each Hugging Face task using
-1Password asks you to choose an **item**. Search by title or vault in the
-desktop app and click **Use item**. Titles can be anything, including
-`HF_BROWSER`, `HF_NEW` or `random-name-token`. In the terminal, type
-`/random` to filter and enter a number. On the phone, enter the exact item
-title. The phone does not receive the full list of items.
+The file holds only the executable path. The desktop app remembers your
+first valid 1Password selection across sessions. Use **Change** next to
+**HF token** to choose a different item. **Forget** clears the preference
+and prompts again on the next Hugging Face task. Neither action edits the vault.
+
+The local file `~/.config/agentbrowser/hf-item.json` stores the display label
+and item and vault IDs. Each task reads the current token from 1Password.
+If you move or delete the item, use **Change** to select it again.
+The CLI and phone remote still ask independently for each task. In the
+terminal, type `/random` to filter and enter a number. On the phone, enter
+the exact item title.
 
 Store one Hugging Face token per item in a text or concealed field.
 The field label can be anything. The app lists item metadata, then reads

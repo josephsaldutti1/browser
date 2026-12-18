@@ -23,6 +23,7 @@ import anthropic
 
 from .agent import DEFAULT_MODEL, MODELS, _op_account_from_config, format_usage
 from .session import AgentSession
+from .hf_auth import desktop_preference, read_preference, hf_token
 
 BG, PANEL, FG, DIM = "#0d0b14", "#15121f", "#e4e4e7", "#8b8794"
 PURPLE, GREEN, RED = "#a78bfa", "#4ade80", "#f87171"
@@ -94,6 +95,7 @@ class Worker:
         self.loop = asyncio.new_event_loop()
         self.task: asyncio.Task | None = None
         self.session = AgentSession(None, app.log, self._ask, self._approve, pick_item=self.pick_item, windows_profile=windows_profile,
+                                    hf_preference=desktop_preference(),
                                     on_usage=lambda r, t: app.call(lambda: app.show_usage(r, t)))
         threading.Thread(target=self.loop.run_forever, daemon=True).start()
 
@@ -131,6 +133,14 @@ class Worker:
             app.call(app.idle)
 
     # ---- dialogs (run on the Tk thread, awaited here) --------------------
+    async def change_hf(self):
+        try:
+            await hf_token(self.pick_item, preference=desktop_preference(), change=True)
+        except (RuntimeError, OSError) as ex:
+            self.app.log(str(ex), "error")
+        finally:
+            self.app.call(self.app.idle)
+
     async def pick_item(self, labels):
         return await self.app.dialog(lambda: ItemPicker(self.app.root, labels).result)
 
@@ -196,6 +206,16 @@ class App:
             m["menu"].configure(bg=PANEL, fg=FG, activebackground=PURPLE)
             m.pack(side="left", padx=(4, 14))
 
+        hf = tk.Frame(root, bg=BG)
+        hf.pack(fill="x", padx=14, pady=(0, 8))
+        self.hf_label = tk.Label(hf, bg=BG, fg=FG, anchor="w")
+        self.hf_change = tk.Button(hf, text="Change", command=self.change_hf, bg=PANEL, fg=FG)
+        self.hf_forget = tk.Button(hf, text="Forget", command=self.forget_hf, bg=PANEL, fg=FG)
+        self.hf_forget.pack(side="right")
+        self.hf_change.pack(side="right", padx=6)
+        self.hf_label.pack(side="left", fill="x", expand=True)
+        self.show_hf()
+
         self.text = tk.Text(root, bg="#08070d", fg=FG, font=("Consolas", 10), relief="flat",
                             wrap="word", padx=10, pady=8, state="disabled",
                             highlightthickness=0)
@@ -250,7 +270,27 @@ class App:
         self.root.after(50, self._pump)
 
     # ---- actions -----------------------------------------------------------
+    def show_hf(self):
+        saved = read_preference(desktop_preference())
+        self.hf_label.configure(text="HF token  ·  " + saved.get("label", "Choose on next HF task"))
+        self.hf_change.configure(state="normal")
+        self.hf_forget.configure(state="normal" if saved else "disabled")
+
+    def forget_hf(self):
+        desktop_preference().unlink(missing_ok=True)
+        self.show_hf()
+
+    def change_hf(self):
+        self.busy = True
+        self.button.configure(state="disabled")
+        self.hf_change.configure(state="disabled")
+        self.hf_forget.configure(state="disabled")
+        self.hf_label.configure(text="Loading 1Password items…")
+        asyncio.run_coroutine_threadsafe(self.worker.change_hf(), self.worker.loop)
+
     def go(self) -> None:
+        if self.button.cget("state") == "disabled":
+            return
         if self.busy:
             self.worker.stop()
             return
@@ -264,6 +304,8 @@ class App:
         self._append(f"  ({MODELS[model]}, effort {effort})", "dim")
         self.busy = True
         self.button.configure(text="Stop", bg=RED)
+        self.hf_change.configure(state="disabled")
+        self.hf_forget.configure(state="disabled")
         self.worker.submit(text, model, effort)
 
     def show_usage(self, request: dict, total: dict) -> None:
@@ -272,7 +314,8 @@ class App:
 
     def idle(self) -> None:
         self.busy = False
-        self.button.configure(text="Go", bg=PURPLE)
+        self.button.configure(text="Go", bg=PURPLE, state="normal")
+        self.show_hf()
         self.entry.focus_set()
 
     def quit(self) -> None:

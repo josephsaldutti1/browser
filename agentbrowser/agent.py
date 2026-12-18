@@ -191,7 +191,7 @@ def ask_console(prompt: str) -> str:
 class BrowserAgent:
     def __init__(self, browser: AgentBrowser, client, effort: str = "high",
                  max_steps: int = 40, log=print, model: str = MODEL,
-                 ask=None, approve=None, on_usage=None, pick_item=None):
+                 ask=None, approve=None, on_usage=None, pick_item=None, hf_preference=None):
         """ask: async (prompt) -> answer str.  approve: async (item, url, fields) -> bool,
         for 1Password fills. Both default to prompts in this terminal.
         on_usage(input_tokens, output_tokens, cost_usd_or_None) after every model call."""
@@ -208,6 +208,7 @@ class BrowserAgent:
         self.last_snapshot: dict | None = None
         self._op = None
         self.pick_item = pick_item
+        self.hf_preference = hf_preference
         self.native_passkeys = bool(browser and browser.config.native_passkeys)
         self.system = SYSTEM.replace("{signin_rules}", PASSKEY_RULES if self.native_passkeys else PASSWORD_RULES)
         self._fallbacks = 0
@@ -425,7 +426,7 @@ class BrowserAgent:
     async def _hf_client(self):
         from huggingface_hub import InferenceClient
         from .hf_auth import console_picker, hf_token
-        token = await hf_token(self.pick_item or console_picker)
+        token = await hf_token(self.pick_item or console_picker, preference=self.hf_preference)
         return InferenceClient(api_key=token)
 
     @staticmethod

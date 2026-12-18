@@ -2,6 +2,8 @@
 import json
 import os
 import subprocess
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest import IsolatedAsyncioTestCase, TestCase, skipUnless
 from unittest.mock import AsyncMock, patch
 
@@ -92,6 +94,34 @@ class AuthTest(IsolatedAsyncioTestCase):
             await agent._hf_client()
             self.assertEqual(self.choose.await_count, 2)
             client.assert_called_with(api_key="hf_mock")
+
+    async def test_desktop_remembers_item_and_reads_current_value(self):
+        with TemporaryDirectory() as folder:
+            pref = Path(folder) / "hf-item.json"
+            pref.write_text('{"label":"HF_BROWSER"}')
+            self.run_cli.side_effect = [ONE, TOKEN, response({"value": "hf_rotated"})]
+            self.assertEqual(await hf_token(self.choose, preference=pref), "hf_mock")
+            self.assertEqual(json.loads(pref.read_text()), {
+                "label": "HF_BROWSER · Personal", "item_id": "a", "vault_id": "id-Personal"})
+            self.assertEqual(await hf_token(self.choose, preference=pref), "hf_rotated")
+            self.choose.assert_not_awaited()
+            self.assertEqual(self.run_cli.call_count, 3)
+            self.assertEqual(self.run_cli.call_args.args[0][1:6], ["item", "get", "a", "--vault", "id-Personal"])
+
+    async def test_duplicate_preference_and_change(self):
+        with TemporaryDirectory() as folder:
+            pref = Path(folder) / "hf-item.json"
+            pref.write_text('{"label":"HF_BROWSER"}')
+            duplicates = response(item("HF_BROWSER", "a"), item("HF_BROWSER", "b", "Work"))
+            self.run_cli.side_effect = [duplicates, TOKEN, TWO, TWO, TOKEN]
+            self.choose.side_effect = [1, None, 0]
+            await hf_token(self.choose, preference=pref)
+            self.assertEqual(json.loads(pref.read_text())["item_id"], "b")
+            with self.assertRaisesRegex(RuntimeError, "cancelled"):
+                await hf_token(self.choose, preference=pref, change=True)
+            self.assertEqual(json.loads(pref.read_text())["item_id"], "b")
+            await hf_token(self.choose, preference=pref, change=True)
+            self.assertEqual(json.loads(pref.read_text())["item_id"], "c")
 
     async def test_safe_errors(self):
         self.run_cli.side_effect = None
