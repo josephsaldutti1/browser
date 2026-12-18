@@ -42,3 +42,42 @@ async def password_fallback(page):
         return await page.evaluate("() => window.__abPasswordFallback?.() === true")
     except Exception:
         return False  # Navigation already replaced the sign-in document.
+
+
+# Only monitor the lifetime of interactive operations. No credential values
+# or WebAuthn options are sent to Python. Windows handles the native UI.
+OBSERVE = r"""
+(() => {
+  if (!globalThis.CredentialsContainer || '__abWebAuthnState' in window) return;
+  let active = 0, status = '';
+  Object.defineProperty(window, '__abWebAuthnState', {value: () => {
+    if (active) return 'pending';
+    const result = status;
+    status = '';
+    return result;
+  }});
+  const proto = CredentialsContainer.prototype;
+  for (const method of ['get', 'create']) {
+    const original = proto[method];
+    proto[method] = function(...args) {
+      const request = Reflect.apply(original, this, args);
+      if (args[0]?.publicKey && !['silent','conditional'].includes(args[0].mediation)) {
+        active++;
+        request.then(() => { active--; status = 'completed'; },
+                     () => { active--; status = 'unavailable'; });
+      }
+      return request;
+    };
+  }
+})();
+"""
+
+
+async def passkey_state(page):
+    states = []
+    for frame in page.frames:
+        try:
+            states.append(await frame.evaluate("() => window.__abWebAuthnState?.()"))
+        except Exception:
+            continue  # frame navigated
+    return next((s for s in ("pending", "completed", "unavailable") if s in states), None)

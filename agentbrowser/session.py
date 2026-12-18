@@ -31,7 +31,7 @@ def tag_for(line: str) -> str | None:
 
 
 class AgentSession:
-    def __init__(self, client, log, ask, approve, profile: Path = PROFILE, on_usage=None, pick_item=None):
+    def __init__(self, client, log, ask, approve, profile: Path = PROFILE, on_usage=None, pick_item=None, windows_profile=None):
         """client: an Anthropic client for Claude models, or None to create one when needed."""
         self.client, self.log, self.ask, self.approve = client, log, ask, approve
         self.pick_item = pick_item
@@ -39,6 +39,7 @@ class AgentSession:
         self.request = self._zero()
         self.total = self._zero()
         self.profile = Path(profile)
+        self.windows_profile = windows_profile
         self.browser: AgentBrowser | None = None
 
     @staticmethod
@@ -56,10 +57,16 @@ class AgentSession:
     async def ensure_browser(self) -> AgentBrowser:
         if self.browser and not self.browser.closed.is_set():
             return self.browser
-        self.log("starting browser ...", "dim")
-        self.profile.mkdir(parents=True, exist_ok=True)
-        b = AgentBrowser(BrowserConfig(headless=False, lean=False,
-                                       user_data_dir=str(self.profile), window_args=OFFSCREEN, watch_signin=True))
+        if self.windows_profile:
+            self.log("Windows Chromium · Passkeys first · Choose 1Password in Windows", "dim")
+            config = BrowserConfig(headless=False, lean=False, user_data_dir=self.windows_profile,
+                                   native_passkeys=True, window_args=["--window-size=1200,820"])
+        else:
+            self.log("starting browser ...", "dim")
+            self.profile.mkdir(parents=True, exist_ok=True)
+            config = BrowserConfig(headless=False, lean=False, user_data_dir=str(self.profile),
+                                   window_args=OFFSCREEN, watch_signin=True)
+        b = AgentBrowser(config)
         try:
             await b.start()
             from .autofill_button import install
@@ -100,7 +107,8 @@ class AgentSession:
         self.request = self._zero()
         self.on_usage(dict(self.request), dict(self.total))
         b = await self.ensure_browser()
-        await self.set_window(show=False)
+        if not self.windows_profile:
+            await self.set_window(show=False)
         url = b.page.url
         task = text if url in ("", "about:blank") else \
             f"(The browser is currently on {url}.)\n\n{text}"

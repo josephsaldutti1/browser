@@ -25,7 +25,7 @@ from pathlib import Path
 import anthropic
 
 from .browser import AgentBrowser, BrowserConfig
-from .signin import SignInBlocked, password_fallback
+from .signin import SignInBlocked, password_fallback, passkey_state
 
 # Picker name -> model id. Ids with a "/" are Hugging Face models (Inference Providers
 # router, cheapest provider that supports tools); the rest are Claude.
@@ -91,7 +91,16 @@ interactive elements like [e12] button "Continue". Act on elements by their ref.
 Refs change after every page update, so always use refs from the latest snapshot.
 
 Rules:
-- To sign in, use the `autofill` tool on the login page. Never type a password,
+{signin_rules}
+- If you need information or a decision only the user has (which account, a code
+  sent to their phone, a CAPTCHA), stop and explain the required manual step.
+- Don't buy, pay, send messages, post, or delete anything unless the task says
+  to. The user is asked to confirm such clicks anyway.
+- When the task is done, or can't be done, stop calling tools and reply with a
+  short summary of what you did and where things stand."""
+
+
+PASSWORD_RULES = """- To sign in, use the `autofill` tool on the login page. Never type a password,
   one-time code or card number yourself, and never ask the user for one in chat.
   Many sites ask for the username first, then the password on the next page:
   autofill, continue, then autofill again.
@@ -100,12 +109,13 @@ Rules:
   autofill can fill passwords but not passkeys. Never select a passkey on Amazon.
   If the browser cancelled a passkey request, choose "Use your password" or
   "Try another way", then use autofill. If no alternative exists, stop and explain.
-- If you need information or a decision only the user has (which account, a code
-  sent to their phone, a CAPTCHA), stop and explain the required manual step.
-- Don't buy, pay, send messages, post, or delete anything unless the task says
-  to. The user is asked to confirm such clicks anyway.
-- When the task is done, or can't be done, stop calling tools and reply with a
-  short summary of what you did and where things stand."""
+"""
+PASSKEY_RULES = """- Prefer Sign in with a passkey. Windows and 1Password handle authentication.
+  If the site asks for email first, use autofill for the username and continue.
+  Wait for the native prompt to finish. Never click behind it or retry a failed passkey.
+  If unavailable, use the site's password option with approved 1Password autofill.
+  Never type or request passwords, codes, card numbers or PINs. Never create, delete
+  or change passkeys unless explicitly requested. Stop if sign-in requires other verification."""
 
 
 def _tool(name, description, props=None, required=()):
@@ -198,6 +208,8 @@ class BrowserAgent:
         self.last_snapshot: dict | None = None
         self._op = None
         self.pick_item = pick_item
+        self.native_passkeys = bool(browser and browser.config.native_passkeys)
+        self.system = SYSTEM.replace("{signin_rules}", PASSKEY_RULES if self.native_passkeys else PASSWORD_RULES)
         self._fallbacks = 0
         self._unchanged = 0
         self._skip_batch = False
@@ -227,20 +239,54 @@ class BrowserAgent:
         return ("Passkey request cancelled. Use password sign-in or Try another way. "
                 "Do not retry passkeys. Stop if no password option exists.\n" + render(self.last_snapshot), False)
 
+    async def _native_result(self):
+        state = await passkey_state(self.b.page)
+        if not state:
+            return None
+        self._skip_batch = True
+        self._unchanged = 0
+        if state == "pending":
+            self.log("Waiting for Windows passkey approval. Choose 1Password.")
+            try:
+                async with asyncio.timeout(180):
+                    while state == "pending":
+                        await asyncio.sleep(0.25)
+                        state = await passkey_state(self.b.page)
+            except TimeoutError:
+                raise SignInBlocked("Windows passkey prompt is still open. No further actions sent.") from None
+        if state == "unavailable":
+            self._fallbacks += 1
+            if self._fallbacks > 1:
+                raise SignInBlocked("Windows passkey unavailable. Sign-in stopped.")
+            note = "Passkey cancelled or unavailable. Do not retry. Use password sign-in with approval if offered."
+        else:
+            note = "Passkey interaction ended. Verify sign-in from the refreshed page before continuing."
+        self.log(note)
+        await asyncio.sleep(0.5)
+        self.last_snapshot = await self.b.snapshot()
+        return note + "\n" + render(self.last_snapshot), False
+
+    async def _check_signin(self):
+        if self.native_passkeys:
+            return await self._native_result()
+        if await password_fallback(self.b.page):
+            return await self._fallback_result()
+        return None
+
     async def run_tool(self, name: str, args: dict) -> tuple[str, bool]:
         if self._skip_batch:
             return "Skipped stale action. Plan from the refreshed snapshot.", True
-        if await password_fallback(self.b.page):
-            return await self._fallback_result()
+        if update := await self._check_signin():
+            return update
         before = self.last_snapshot
         try:
             result = await self._perform_tool(name, args)
         except Exception:
-            if await password_fallback(self.b.page):
-                return await self._fallback_result()
+            if update := await self._check_signin():
+                return update
             raise
-        if await password_fallback(self.b.page):
-            return await self._fallback_result()
+        if update := await self._check_signin():
+            return update
         after = self.last_snapshot
         if before != after:
             self._unchanged = 0
@@ -327,7 +373,7 @@ class BrowserAgent:
                 self.client.beta.messages.create,
                 model=self.model,
                 max_tokens=16000,
-                system=SYSTEM,
+                system=self.system,
                 tools=TOOLS,
                 messages=messages,
                 output_config={"effort": self.effort},
@@ -394,7 +440,7 @@ class BrowserAgent:
         client = await self._hf_client()
         tools = [{"type": "function", "function": {"name": t["name"], "description": t["description"],
                                                    "parameters": t["input_schema"]}} for t in TOOLS]
-        messages = [{"role": "system", "content": SYSTEM}, {"role": "user", "content": task}]
+        messages = [{"role": "system", "content": self.system}, {"role": "user", "content": task}]
         effort = hf_reasoning_effort(self.model, self.effort)
         extra = {"reasoning_effort": effort} if effort else {}
         price = await asyncio.to_thread(hf_price, self.model)

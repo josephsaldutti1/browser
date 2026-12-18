@@ -1,11 +1,10 @@
-"""AgentBrowser agent app: one text box. Type a request, watch the action log,
-and the browser window pops up on the resulting page when Claude is done.
+"""Run the desktop agent with Windows passkeys or password sign-in.
 
-    python -m agentbrowser.agent_app [--model sonnet|opus] [--effort medium]
+    python -m agentbrowser.agent_app --auth passkey
+    python -m agentbrowser.agent_app --auth passkey --browser-only
+    python -m agentbrowser.agent_app --auth password
 
-While Claude works the browser window is parked off-screen; approvals
-(1Password fills, risky clicks, questions) appear as dialogs in this window.
-Sign-ins persist in %USERPROFILE%\\AgentBrowser\\agent-profile.
+Windows passkey mode keeps Chromium visible for native authentication.
 """
 from __future__ import annotations
 
@@ -90,11 +89,11 @@ class ItemPicker(simpledialog.Dialog):
 class Worker:
     """Owns the asyncio loop (browser + agent) on a background thread."""
 
-    def __init__(self, app: "App", model: str, effort: str):
+    def __init__(self, app: "App", model: str, effort: str, windows_profile=None):
         self.app, self.model, self.effort = app, model, effort
         self.loop = asyncio.new_event_loop()
         self.task: asyncio.Task | None = None
-        self.session = AgentSession(None, app.log, self._ask, self._approve, pick_item=self.pick_item,
+        self.session = AgentSession(None, app.log, self._ask, self._approve, pick_item=self.pick_item, windows_profile=windows_profile,
                                     on_usage=lambda r, t: app.call(lambda: app.show_usage(r, t)))
         threading.Thread(target=self.loop.run_forever, daemon=True).start()
 
@@ -157,10 +156,10 @@ class Worker:
 
 
 class App:
-    def __init__(self, model: str, effort: str):
+    def __init__(self, model: str, effort: str, windows_profile=None):
         self.q: queue.Queue = queue.Queue()
         root = self.root = tk.Tk()
-        root.title("AgentBrowser")
+        root.title("AgentBrowser · Windows passkeys" if windows_profile else "AgentBrowser · Passwords")
         root.geometry("760x560")
         root.configure(bg=BG)
         ico = Path(__file__).resolve().parent.parent / "agentbrowser.ico"
@@ -209,7 +208,7 @@ class App:
             self.text.tag_configure(tag, foreground=color)
 
         self.busy = False
-        self.worker = Worker(self, MODELS[model], effort)
+        self.worker = Worker(self, MODELS[model], effort, windows_profile)
         self.log("Type a request and press Enter. Approvals pop up here.", "dim")
         root.protocol("WM_DELETE_WINDOW", self.quit)
         root.after(50, self._pump)
@@ -286,17 +285,46 @@ class App:
         self.root.mainloop()
 
 
+async def browser_only(profile):
+    from .browser import AgentBrowser, BrowserConfig
+    cfg = BrowserConfig(headless=False, lean=False, user_data_dir=profile, native_passkeys=True)
+    async with AgentBrowser(cfg) as browser:
+        print("Windows passkey profile open. Navigate to the site and choose 1Password. Close Chromium to exit.")
+        await browser.closed.wait()
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(prog="agentbrowser.agent_app", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--model", default=DEFAULT_MODEL, choices=list(MODELS))
     ap.add_argument("--effort", default="medium", choices=["low", "medium", "high", "xhigh", "max"])
+    ap.add_argument("--auth", choices=["passkey", "password", "ask"],
+                    default="passkey" if (Path.home() / ".config/agentbrowser/windows-python").is_file()
+                    or os.name == "nt" else "password")
+    ap.add_argument("--browser-only", action="store_true", help="open the passkey profile without an AI model")
     a = ap.parse_args()
+    if a.auth == "ask":
+        root = tk.Tk()
+        root.withdraw()
+        answer = messagebox.askyesnocancel("Sign-in method", "Use Windows passkeys? Choose No for password mode.", parent=root)
+        root.destroy()
+        if answer is None:
+            return
+        a.auth = "passkey" if answer else "password"
+    windows_profile = None
+    if a.auth == "passkey":
+        from .windows_browser import configure
+        windows_profile = configure()
+    if a.browser_only:
+        if not windows_profile:
+            ap.error("--browser-only requires --auth passkey")
+        asyncio.run(browser_only(windows_profile))
+        return
     if not os.environ.get("OP_ACCOUNT") and not os.environ.get("OP_SERVICE_ACCOUNT_TOKEN"):
         acct = _op_account_from_config()
         if acct:
             os.environ["OP_ACCOUNT"] = acct
-    app = App(a.model, a.effort)
+    app = App(a.model, a.effort, windows_profile)
     try:
         app.run()
     except KeyboardInterrupt:

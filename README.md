@@ -59,6 +59,45 @@ python -m agentbrowser.agent --model sonnet --headless --start https://example.c
 Linux settings and profiles live in `~/AgentBrowser` by default. Override with
 `AGENTBROWSER_HOME`. Linux and Windows browser profiles are separate.
 
+### Windows passkeys from the WSL desktop agent
+
+The Python agent and GUI run in Ubuntu. In passkey mode Playwright launches
+its Windows driver over private standard input and output and keeps Windows
+Chromium visible. Windows offers its registered passkey providers. Select
+1Password when prompted. The app cannot force a particular provider.
+
+1. Enable [1Password for Windows passkeys](https://support.1password.com/save-use-passkeys-windows/).
+   Turn on **Show passkey suggestions** in 1Password and enable 1Password
+   under Windows **Accounts → Passkeys → Advanced options**.
+2. Use the Windows virtual environment configured below in
+   `~/.config/agentbrowser/windows-python`. Install Playwright in that environment
+   with the same major and minor version as Ubuntu. From Windows PowerShell,
+   use the following commands for Playwright 1.66.
+
+   ```powershell
+   $py = "$env:USERPROFILE\AgentBrowser\dev-venv\Scripts\python.exe"
+   & $py -m pip install "playwright==1.66.*" onepassword-sdk
+   & $py -m playwright install chromium --no-shell
+   ```
+
+3. In Ubuntu, run `python -m agentbrowser.agent_app --auth passkey --browser-only`.
+   Navigate to the site, then register or use a passkey via 1Password. This
+   test uses no AI model. Keep your previous sign-in method until you have
+   confirmed your new passkey works.
+4. Close the test window and run `python -m agentbrowser.agent_app`. With the
+   Windows Python path configured, passkey mode is the desktop default.
+   Use `--auth ask` to choose at startup, or `--auth password` for the original
+   WSL browser. The phone remote and headless agent keep their original mode.
+
+The test and desktop agent share a dedicated Windows profile at
+`%USERPROFILE%\AgentBrowser\passkey-profile`. Only one can use it at a time.
+The old Linux profile remains separate. During an interactive WebAuthn
+request the agent waits up to three minutes and discards queued page actions.
+Windows and the provider handle credential creation, signing and confirmation.
+The agent sees request status and checks the resulting page. If a request
+fails it can try the site's password option through approved 1Password autofill.
+Windows may require provider selection, a PIN or biometric authentication.
+
 ### Windows 1Password from WSL
 
 Install the Windows 1Password CLI and enable **Settings → Developer → Integrate
@@ -125,7 +164,7 @@ The tool returns the item title and filled field names, without their values.
 
 ### Amazon password sign-in
 
-Agent sessions on the US Amazon sign-in pages at `amazon.com/ap/` and
+Only password-mode agent sessions on the US Amazon sign-in pages at `amazon.com/ap/` and
 `www.amazon.com/ap/` automatically cancel interactive passkey sign-in
 requests before Chromium opens the chooser. The agent refreshes its view,
 discards pending actions from that batch and looks for password sign-in.

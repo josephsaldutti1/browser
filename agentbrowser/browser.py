@@ -82,6 +82,7 @@ class BrowserConfig:
     # Extra Chromium window flags (e.g. an off-screen position); replaces --start-maximized.
     window_args: list = field(default_factory=list)
     watch_signin: bool = False
+    native_passkeys: bool = False
 
 
 class AgentBrowser:
@@ -101,6 +102,7 @@ class AgentBrowser:
         self._pw = await async_playwright().start()
         launch = dict(
             headless=c.headless,
+            chromium_sandbox=c.native_passkeys,
             args=LEAN_ARGS + (c.window_args or ([] if c.headless else ["--start-maximized"])),
         )
         # Headed pages follow the real window size; headless gets a fixed viewport.
@@ -112,13 +114,14 @@ class AgentBrowser:
         else:
             self._browser = await self._pw.chromium.launch(**launch)
             self.context = await self._browser.new_context(**ctx)
-        if c.watch_signin:
-            from .signin import WATCH
-            await self.context.add_init_script(WATCH)
+        if c.watch_signin or c.native_passkeys:
+            from .signin import WATCH, OBSERVE
+            script = OBSERVE if c.native_passkeys else WATCH
+            await self.context.add_init_script(script)
             for page in self.context.pages:
                 for frame in page.frames:
                     try:
-                        await frame.evaluate(WATCH)
+                        await frame.evaluate(script)
                     except Exception:
                         pass
         self.context.on("close", lambda _: self.closed.set())
