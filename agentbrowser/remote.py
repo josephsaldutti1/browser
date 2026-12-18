@@ -64,7 +64,7 @@ class Remote:
         self.pending: dict[str, asyncio.Future] = {}
         self.task: asyncio.Task | None = None
         self.session = AgentSession(client, self.log, self.ask, self.approve,
-                                    on_usage=self.usage, pick_field=self.pick_field)
+                                    on_usage=self.usage, pick_item=self.pick_item)
         self.last_usage: dict | None = None
 
     def usage(self, request: dict, total: dict) -> None:
@@ -93,9 +93,25 @@ class Remote:
             self.pending.pop(qid, None)
             self.emit(type="answered", qid=qid)
 
-    async def pick_field(self, labels):
-        from .hf_auth import numbered_picker
-        return await numbered_picker(labels, lambda text: self._question("text", "1Password", text))
+    async def pick_item(self, labels):
+        # Keep the full vault inventory out of the remote event history.
+        while True:
+            title = await self._question("text", "1Password", "Enter the item title (never a token). "
+                                         "Use /refresh after adding an item, or Skip to cancel.")
+            if not title or not title.strip():
+                return None
+            if title.strip() == "/refresh":
+                return "refresh"
+            matches = [i for i, label in enumerate(labels)
+                       if label.rsplit(" · ", 1)[0].casefold() == title.strip().casefold()]
+            if len(matches) == 1:
+                return matches[0]
+            if matches:
+                from .hf_auth import numbered_picker
+                choice = await numbered_picker([labels[i] for i in matches],
+                                               lambda text: self._question("text", "1Password", text))
+                return matches[choice] if isinstance(choice, int) else choice
+            self.log("No matching item. Check the title or refresh.", "dim")
 
     async def ask(self, prompt: str) -> str:
         prompt = prompt.strip()

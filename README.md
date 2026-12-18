@@ -73,25 +73,25 @@ command -v op.exe > ~/.config/agentbrowser/op-path
 ```
 
 The file holds only the executable path. Each Hugging Face task using
-1Password asks you to choose a field from `HF_BROWSER`, even for one field.
-The desktop app starts with no selection. Select a field and click **Use field**.
-In the terminal or phone remote, enter its number. **Cancel** or a blank reply
-stops the task without using a fallback. Windows controls when it asks for
-desktop authentication, separately from this picker.
+1Password asks you to choose an **item**. Search by title or vault in the
+desktop app and click **Use item**. Titles can be anything, including
+`HF_BROWSER`, `HF_NEW` or `random-name-token`. In the terminal, type
+`/random` to filter and enter a number. On the phone, enter the exact item
+title. The phone does not receive the full list of items.
 
-To add another credential, create a token at Hugging Face and save it as a
-new, distinctly named concealed field on `HF_BROWSER` in 1Password. Choose
-**Refresh** (or enter `R`) to reload the list. Use a standalone `hf_` token.
-The CLI returns text and concealed fields to the local app in memory. Only
-item, section and field names appear in the picker, including on the phone
-remote. Keep secrets out of labels. Only the selected token goes to the client.
+Store one Hugging Face token per item in a text or concealed field.
+The field label can be anything. The app lists item metadata, then reads
+fields only for the selected item. It automatically uses the single distinct
+standalone `hf_` token. If none or several are found, the task stops.
+Cancel before selection to skip the read. Windows controls desktop approval
+separately.
 
-`HF_OP_FIELD` no longer preselects a field. To target another vault or item,
-`HF_OP_REF` still accepts a reference like `op://Private/HF_BROWSER/credential`.
-Only its vault and item determine the list. The field choice is always yours.
-A standalone `HF_TOKEN` environment setup without 1Password has no field picker.
+To add a token, save a new item in 1Password and click **Refresh** (terminal
+`R`, phone `/refresh`). Previous `HF_OP_FIELD` and `HF_OP_REF` settings no longer
+limit the list or preselect a credential. A standalone `HF_TOKEN` setup
+without 1Password has no item picker.
 
-To try the picker and check the selected credential, run
+To check the selected credential, run
 
 ```bash
 python -m agentbrowser.hf_auth

@@ -31,10 +31,10 @@ def tag_for(line: str) -> str | None:
 
 
 class AgentSession:
-    def __init__(self, client, log, ask, approve, profile: Path = PROFILE, on_usage=None, pick_field=None):
+    def __init__(self, client, log, ask, approve, profile: Path = PROFILE, on_usage=None, pick_item=None):
         """client: an Anthropic client for Claude models, or None to create one when needed."""
         self.client, self.log, self.ask, self.approve = client, log, ask, approve
-        self.pick_field = pick_field
+        self.pick_item = pick_item
         self.on_usage = on_usage or (lambda request, total: None)
         self.request = self._zero()
         self.total = self._zero()
@@ -102,7 +102,7 @@ class AgentSession:
             f"(The browser is currently on {url}.)\n\n{text}"
         agent = BrowserAgent(b, self.client, effort=effort, model=model,
                              log=lambda s: self.log(s.strip("\n"), tag_for(s)),
-                             ask=self.ask, approve=self.approve, on_usage=self._count, pick_field=self.pick_field)
+                             ask=self.ask, approve=self.approve, on_usage=self._count, pick_item=self.pick_item)
         try:
             result = await agent.run(task)
         finally:

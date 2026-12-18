@@ -29,14 +29,17 @@ BG, PANEL, FG, DIM = "#0d0b14", "#15121f", "#e4e4e7", "#8b8794"
 PURPLE, GREEN, RED = "#a78bfa", "#4ade80", "#f87171"
 
 
-class FieldPicker(simpledialog.Dialog):
+class ItemPicker(simpledialog.Dialog):
     def __init__(self, parent, labels):
         self.labels = labels
         super().__init__(parent, "1Password · Hugging Face")
 
     def body(self, master):
-        tk.Label(master, text="Choose a field for this task", font=("TkDefaultFont", 13, "bold")).pack(anchor="w")
-        tk.Label(master, text="Add or edit fields in 1Password, then refresh.").pack(anchor="w", pady=6)
+        tk.Label(master, text="Choose a 1Password item for Hugging Face", font=("TkDefaultFont", 13, "bold")).pack(anchor="w")
+        tk.Label(master, text="Search by item title or vault. Refresh after adding an item.").pack(anchor="w", pady=6)
+        self.query = tk.StringVar()
+        search = tk.Entry(master, textvariable=self.query)
+        search.pack(fill="x", pady=(0, 8))
         frame = tk.Frame(master)
         frame.pack(fill="both", expand=True)
         self.listbox = tk.Listbox(frame, width=62, height=min(10, max(4, len(self.labels))),
@@ -45,18 +48,27 @@ class FieldPicker(simpledialog.Dialog):
         scroll.pack(side="right", fill="y")
         self.listbox.configure(yscrollcommand=scroll.set)
         self.listbox.pack(side="left", fill="both", expand=True)
-        for i, label in enumerate(self.labels, 1):
-            self.listbox.insert("end", f"{i}. {label}")
+        self.query.trace_add("write", self.filter_items)
+        self.filter_items()
         if not self.labels:
-            tk.Label(master, text="No fields found. Add a text or concealed field.").pack()
+            tk.Label(master, text="No items found. Add an item in 1Password and refresh.").pack()
         self.listbox.bind("<Double-Button-1>", self.ok)
-        return self.listbox
+        return search
+
+    def filter_items(self, *_):
+        query = self.query.get().strip().casefold()
+        self.rows = [i for i, label in enumerate(self.labels) if query in label.casefold()]
+        self.listbox.delete(0, "end")
+        for i in self.rows:
+            self.listbox.insert("end", self.labels[i])
+        if hasattr(self, "use"):
+            self.use.configure(state="disabled")
 
     def buttonbox(self):
         bar = tk.Frame(self)
         bar.pack(fill="x", padx=8, pady=8)
         tk.Button(bar, text="Refresh", command=self.refresh).pack(side="left")
-        self.use = tk.Button(bar, text="Use field", command=self.ok, state="disabled")
+        self.use = tk.Button(bar, text="Use item", command=self.ok, state="disabled")
         self.use.pack(side="right")
         tk.Button(bar, text="Cancel", command=self.cancel).pack(side="right", padx=8)
         self.listbox.bind("<<ListboxSelect>>", lambda _: self.use.configure(
@@ -72,7 +84,7 @@ class FieldPicker(simpledialog.Dialog):
         return bool(self.listbox.curselection())
 
     def apply(self):
-        self.result = self.listbox.curselection()[0]
+        self.result = self.rows[self.listbox.curselection()[0]]
 
 
 class Worker:
@@ -82,7 +94,7 @@ class Worker:
         self.app, self.model, self.effort = app, model, effort
         self.loop = asyncio.new_event_loop()
         self.task: asyncio.Task | None = None
-        self.session = AgentSession(None, app.log, self._ask, self._approve, pick_field=self.pick_field,
+        self.session = AgentSession(None, app.log, self._ask, self._approve, pick_item=self.pick_item,
                                     on_usage=lambda r, t: app.call(lambda: app.show_usage(r, t)))
         threading.Thread(target=self.loop.run_forever, daemon=True).start()
 
@@ -120,8 +132,8 @@ class Worker:
             app.call(app.idle)
 
     # ---- dialogs (run on the Tk thread, awaited here) --------------------
-    async def pick_field(self, labels):
-        return await self.app.dialog(lambda: FieldPicker(self.app.root, labels).result)
+    async def pick_item(self, labels):
+        return await self.app.dialog(lambda: ItemPicker(self.app.root, labels).result)
 
     async def _ask(self, prompt: str) -> str:
         prompt = prompt.strip()

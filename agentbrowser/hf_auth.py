@@ -18,23 +18,13 @@ def _op_error(stderr, code):
     if any(word in error for word in (b"dismissed", b"denied", b"cancel", b"rejected")):
         return "1Password authorization was declined or cancelled."
     if b"multiple" in error or b"more than one" in error:
-        return "Multiple 1Password matches. Specify the vault and field with HF_OP_REF."
+        return "Multiple 1Password matches. Refresh and select the item again."
     if any(word in error for word in (b"not found", b"isn't an item", b"not an item", b"no item", b"does not exist")):
-        return "1Password could not find the requested item or field. Check the vault and HF_OP_REF."
+        return "1Password could not find the requested item or field. Refresh the item list."
     return f"1Password CLI failed (exit {code}). Check desktop integration and the selected field."
 
 
-def _load_fields(cli, ref):
-    item = "HF_BROWSER"
-    vault = []
-    if ref:
-        parts = ref.removeprefix("op://").split("/")
-        if not ref.startswith("op://") or len(parts) < 3 or not all(parts[:3]):
-            raise RuntimeError("HF_OP_REF must be an op://vault/item/field reference.")
-        item = parts[1]
-        vault = ["--vault", parts[0]]
-    args = ["item", "get", item, *vault, "--fields", "type=concealed,type=string",
-            "--format=json", "--reveal"]
+def _op_json(cli, *args):
     try:
         result = subprocess.run([cli, *args], capture_output=True, timeout=120,
                                 stdin=subprocess.DEVNULL)
@@ -43,40 +33,67 @@ def _load_fields(cli, ref):
     except OSError:
         raise RuntimeError("Cannot launch 1Password CLI. Check the configured op.exe path.") from None
     if result.returncode:
-        target = "HF_OP_REF" if ref else "HF_BROWSER"
+        target = "item list" if args[1] == "list" else "selected item"
         reason = _op_error(result.stderr, result.returncode)
         raise RuntimeError(f"1Password lookup for {target} failed. {reason}")
     try:
         data = json.loads(result.stdout.decode("utf-8-sig"))
     except ValueError:
-        raise RuntimeError("Unexpected 1Password field list.") from None
+        raise RuntimeError("Unexpected 1Password response.") from None
+    return data
+
+
+def _items(cli):
+    rows = _op_json(cli, "item", "list", "--format=json")
+    if not isinstance(rows, list):
+        raise RuntimeError("Unexpected 1Password item list.")
+    items = []
+    for row in rows:
+        vault = row.get("vault") or {}
+        if not row.get("id") or not vault.get("id"):
+            continue
+        title = row.get("title") or "Untitled"
+        name = vault.get("name") or vault["id"]
+        label = " ".join(f"{title}  ·  {name}".split())
+        label = re.sub(r"hf_[A-Za-z0-9]{20,}", "[hidden]", label)
+        items.append((label, row["id"], vault["id"]))
+    return sorted(items, key=lambda item: item[0].casefold())
+
+
+def _item_token(cli, item_id, vault_id):
+    data = _op_json(cli, "item", "get", item_id, "--vault", vault_id,
+                    "--fields", "type=concealed,type=string", "--format=json", "--reveal")
     if isinstance(data, dict) and "fields" in data:
         data = data["fields"]
     fields = data if isinstance(data, list) else [data]
-    choices = []
+    tokens = set()
     for field in fields:
-        if not isinstance(field, dict):
-            continue
-        section = (field.get("section") or {}).get("label")
-        label = field.get("label") or field.get("id") or "Unnamed field"
-        title = " / ".join(filter(None, (item, section, label)))
-        title = re.sub(r"hf_[A-Za-z0-9_-]+", "[hidden]", " ".join(title.split()))
-        choices.append((title, field.get("value")))
-    return choices
+        value = field.get("value") if isinstance(field, dict) else field
+        if isinstance(value, str) and re.fullmatch(r"hf_[A-Za-z0-9_-]+", value.strip()):
+            tokens.add(value.strip())
+    if len(tokens) == 1:
+        return tokens.pop()
+    if tokens:
+        raise RuntimeError("This item has multiple Hugging Face tokens. Save each in a separate item.")
+    raise RuntimeError("This item has no standalone hf_ token in a text or concealed field.")
 
 
 async def numbered_picker(labels, ask):
-    lines = [f"{i}. {label}" for i, label in enumerate(labels, 1)]
-    prompt = "\n".join(["Choose a Hugging Face field in 1Password", *lines,
-                        "Enter a number, R to refresh, or blank to cancel. "])
+    query = ""
     while True:
+        matches = [i for i, label in enumerate(labels) if query in label.casefold()]
+        lines = [f"{n}. {labels[i]}" for n, i in enumerate(matches[:20], 1)]
+        prompt = "\n".join([f"Choose a 1Password item ({len(matches)} matches, showing up to 20)",
+                            *lines, "Enter a number, /search, R to refresh, or blank to cancel. "])
         answer = (await ask(prompt) or "").strip()
         if not answer:
             return None
         if answer.lower() == "r":
             return "refresh"
-        if answer.isdecimal() and len(answer) < 8 and 1 <= int(answer) <= len(labels):
-            return int(answer) - 1
+        if answer.startswith("/"):
+            query = answer[1:].strip().casefold()
+        elif answer.isdecimal() and len(answer) <= 2 and 1 <= int(answer) <= len(lines):
+            return matches[int(answer) - 1]
 
 
 async def console_picker(labels):
@@ -94,16 +111,14 @@ async def hf_token(choose=console_picker):
     if ref or path.is_file():
         cli = path.read_text().strip() if path.is_file() else "op.exe"
         while True:
-            fields = await asyncio.to_thread(_load_fields, cli, ref)
-            index = await choose([title for title, _ in fields])
+            items = await asyncio.to_thread(_items, cli)
+            index = await choose([title for title, _, _ in items])
             if index == "refresh":
                 continue
-            if type(index) is not int or not 0 <= index < len(fields):
-                raise RuntimeError("1Password field selection cancelled.")
-            value = fields[index][1]
-            if isinstance(value, str) and re.fullmatch(r"hf_[A-Za-z0-9_-]+", value.strip()):
-                return value.strip()
-            raise RuntimeError("The selected field must contain a standalone hf_ token.")
+            if type(index) is not int or not 0 <= index < len(items):
+                raise RuntimeError("1Password item selection cancelled.")
+            _, item_id, vault_id = items[index]
+            return await asyncio.to_thread(_item_token, cli, item_id, vault_id)
     token = os.getenv("HF_TOKEN")
     if not token:
         raise RuntimeError("Configure 1Password or set HF_TOKEN (see README).")
