@@ -168,6 +168,9 @@ async function init() {
     for (const v of list) $(id).add(new Option(v, v));
     $(id).value = list.includes(localStorage[id]) ? localStorage[id] : def;
   }
+  if (s.windows_passkeys) {
+    line("Windows passkeys · Keep your PC nearby. If Windows shows a passkey QR code, scan it with the iPhone Camera and choose 1Password.", "dim");
+  }
   if (s.usage) showUsage(s.usage);
   setBusy(s.busy);
   const es = new EventSource("/events?key=" + KEY);

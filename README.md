@@ -87,7 +87,7 @@ Chromium visible. Windows offers its registered passkey providers. Select
 4. Close the test window and run `python -m agentbrowser.agent_app`. With the
    Windows Python path configured, passkey mode is the desktop default.
    Use `--auth ask` to choose at startup, or `--auth password` for the original
-   WSL browser. The phone remote and headless agent keep their original mode.
+   WSL browser. The default phone remote and headless agent keep their original mode.
 
 The test and desktop agent share a dedicated Windows profile at
 `%USERPROFILE%\AgentBrowser\passkey-profile`. Only one can use it at a time.
@@ -256,7 +256,39 @@ The browser works off-screen and pops up on the resulting page when Claude is do
 1Password fills, risky clicks and Claude's questions appear as dialogs in the app.
 Sign-ins persist in %USERPROFILE%\AgentBrowser\agent-profile. Requests reuse the same browser.
 
-### Phone remote (iPhone home-screen web app)
+### iPhone remote with Windows passkeys
+
+The Windows PC hosts the browser. Close the desktop agent and browser-only
+test first because they share the passkey profile. Install Tailscale on both
+devices, sign into the same private network, then run this in Windows PowerShell.
+
+```powershell
+tailscale serve 8765
+```
+
+Keep Serve running. Enable HTTPS if prompted. Use the exact HTTPS origin
+from the [Serve output](https://tailscale.com/docs/reference/tailscale-cli/serve)
+in Ubuntu, replacing the example below. Do not use Funnel.
+
+```bash
+cd ~/browser
+source .venv/bin/activate
+python -m agentbrowser.remote --iphone https://pc.example.ts.net
+```
+
+Scan the terminal QR code with the iPhone Camera and open Safari. Keep the
+link private. It grants control of the agent until this server stops.
+This mode binds only to loopback and uses a fresh access key per launch.
+Enter the 1Password item title (e.g. `HF_BROWSER`) when prompted for an HF
+item. Windows may still prompt separately for CLI or password authorization.
+
+Enable 1Password in iPhone Settings → General → AutoFill & Passwords.
+For a site sign-in using an iPhone passkey, turn on Bluetooth on both devices
+and stay near the PC. Choose the phone option in Windows, scan the Windows
+passkey QR code and approve in 1Password. Return to Safari. A fresh site
+sign-in may require another scan. Stop both terminals with Ctrl+C when done.
+
+### Legacy LAN remote (password mode, plain HTTP)
     powershell -ExecutionPolicy Bypass -File .\run-agent.ps1 -Remote
 Runs a small web server on this PC (port 8765) and prints a QR code + link with a
 secret key. Open it on the iPhone (same Wi-Fi), then Safari -> Share -> Add to Home Screen.

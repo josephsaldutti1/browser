@@ -56,7 +56,7 @@ def lan_ip() -> str:
 
 
 class Remote:
-    def __init__(self, key: str, client):
+    def __init__(self, key: str, client, windows_profile=None):
         self.key = key
         self.events: list[dict] = []           # history, replayed to (re)connecting phones
         self.seq = itertools.count(1)
@@ -64,7 +64,7 @@ class Remote:
         self.pending: dict[str, asyncio.Future] = {}
         self.task: asyncio.Task | None = None
         self.session = AgentSession(client, self.log, self.ask, self.approve,
-                                    on_usage=self.usage, pick_item=self.pick_item)
+                                    on_usage=self.usage, pick_item=self.pick_item, windows_profile=windows_profile)
         self.last_usage: dict | None = None
 
     def usage(self, request: dict, total: dict) -> None:
@@ -173,7 +173,10 @@ class Remote:
         html = PAGE.read_text(encoding="utf-8").replace("__KEY__", self.key)
         resp = web.Response(text=html, content_type="text/html",
                             headers={"Cache-Control": "no-store"})
-        resp.set_cookie("ab_key", self.key, max_age=365 * 86400, httponly=True, samesite="Strict")
+        resp.headers["Referrer-Policy"] = "no-referrer"
+        private = bool(self.session.windows_profile)
+        resp.set_cookie("ab_key", self.key, max_age=None if private else 365 * 86400,
+                        secure=private, httponly=True, samesite="Strict")
         return resp
 
     async def manifest(self, request):
@@ -187,7 +190,7 @@ class Remote:
         return web.FileResponse(ICON)
 
     async def state(self, request):
-        return web.json_response({"busy": self.busy, "url": self.session.url,
+        return web.json_response({"windows_passkeys": bool(self.session.windows_profile), "busy": self.busy, "url": self.session.url,
                                   "models": list(MODELS), "efforts": EFFORTS,
                                   "default_model": DEFAULT_MODEL, "usage": self.last_usage})
 
@@ -264,20 +267,38 @@ def print_link(url: str) -> None:
         qr.print_ascii(invert=True)
     except Exception:
         pass
+    if url.startswith("https://"):
+        print(f"Scan this private link in Safari. Keep it secret.\n{url}\n"
+              "Leave Windows unlocked nearby. Ctrl-C ends this remote session.", flush=True)
+        return
     print(f"\nOn your iPhone (same Wi-Fi), scan the QR code with the Camera app or open:\n  {url}\n"
           "Then in Safari: Share -> Add to Home Screen.\nCtrl-C here stops the server.\n", flush=True)
 
 
-async def main_async(port: int) -> None:
+def private_origin(value):
+    parsed = urlparse(value)
+    if (parsed.scheme != "https" or not (parsed.hostname or "").endswith(".ts.net")
+            or parsed.netloc != parsed.hostname or parsed.path not in ("", "/")
+            or parsed.params or parsed.query or parsed.fragment):
+        raise argparse.ArgumentTypeError("Use the HTTPS origin printed by Tailscale Serve, e.g. https://pc.example.ts.net")
+    return "https://" + parsed.hostname
+
+
+async def main_async(port: int, iphone=None) -> None:
     if not os.environ.get("OP_ACCOUNT") and not os.environ.get("OP_SERVICE_ACCOUNT_TOKEN"):
         acct = _op_account_from_config()
         if acct:
             os.environ["OP_ACCOUNT"] = acct
-    remote = Remote(load_key(), None)   # Claude client is created only if a Claude model is picked
+    if iphone:
+        from .windows_browser import configure
+        remote = Remote(secrets.token_urlsafe(32), None, windows_profile=configure())
+    else:
+        remote = Remote(load_key(), None)
     runner = web.AppRunner(remote.app(), access_log=None)
     await runner.setup()
-    await web.TCPSite(runner, "0.0.0.0", port).start()
-    print_link(f"http://{lan_ip()}:{port}/?key={remote.key}")
+    await web.TCPSite(runner, "127.0.0.1" if iphone else "0.0.0.0", port).start()
+    origin = iphone or f"http://{lan_ip()}:{port}"
+    print_link(f"{origin}/?key={remote.key}")
     try:
         await asyncio.Event().wait()
     finally:
@@ -289,9 +310,11 @@ def main() -> None:
     ap = argparse.ArgumentParser(prog="agentbrowser.remote", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--port", type=int, default=8765)
+    ap.add_argument("--iphone", type=private_origin, metavar="HTTPS_ORIGIN",
+                    help="Windows passkeys via private Tailscale Serve, loopback only")
     a = ap.parse_args()
     try:
-        asyncio.run(main_async(a.port))
+        asyncio.run(main_async(a.port, a.iphone))
     except KeyboardInterrupt:
         print("stopped.")
 
