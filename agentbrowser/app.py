@@ -96,7 +96,6 @@ async def run(cfg: dict) -> None:
             return _op
 
     browser_cfg = BrowserConfig(
-        channel=cfg.get("channel", "chrome"),
         headless=False,
         lean=False,
         user_data_dir=str(HOME / "profile"),
@@ -139,7 +138,7 @@ def main() -> None:
     except Exception as ex:
         msg = str(ex)
         if "existing browser session" in msg or "ProcessSingleton" in msg:
-            # Already running: Chrome has opened a new tab in that window.
+            # Already running: Chromium has opened a new tab in that window.
             log.info("already running; opened a tab there")
             os._exit(0)
         log.exception("crashed")

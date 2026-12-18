@@ -17,7 +17,7 @@ from .browser import AgentBrowser, BrowserConfig
 
 HOME = Path(os.environ.get("AGENTBROWSER_HOME", Path.home() / "AgentBrowser"))
 PROFILE = HOME / "agent-profile"
-# A real (headed) Chrome parked off-screen: sites treat it like a normal browser.
+# A real (headed) Chromium parked off-screen: sites treat it like a normal browser.
 OFFSCREEN = ["--window-position=-32000,-32000", "--window-size=1280,900"]
 
 

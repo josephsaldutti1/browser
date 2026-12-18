@@ -32,6 +32,8 @@ if (-not (Test-Path $stamp) -or (Get-Item $req).LastWriteTime -gt (Get-Item $sta
     if ($LASTEXITCODE -ne 0) { throw 'pip install failed' }
     Copy-Item $req $stamp
 }
+& $py -m playwright install chromium
+if ($LASTEXITCODE -ne 0) { throw 'Playwright Chromium install failed' }
 
 # Use the saved keys, so a stale value left in this terminal can't override a newer one.
 foreach ($name in 'ANTHROPIC_API_KEY', 'HF_TOKEN') {

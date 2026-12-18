@@ -71,10 +71,6 @@ _SNAPSHOT_JS = r"""
 
 @dataclass
 class BrowserConfig:
-    # "chrome" / "msedge" use the installed browser; None uses Playwright's
-    # bundled Chromium (run `playwright install chromium` first).
-    channel: str | None = "chrome"
-    executable_path: str | None = None
     headless: bool = True  # False = normal window with address bar and tabs
     lean: bool = True  # block images/fonts/media
     user_agent: str | None = None
@@ -83,7 +79,7 @@ class BrowserConfig:
     # Folder for a saved profile (cookies, sign-ins) that survives restarts.
     # None = a fresh, throwaway profile every launch.
     user_data_dir: str | None = None
-    # Extra Chrome window flags (e.g. an off-screen position); replaces --start-maximized.
+    # Extra Chromium window flags (e.g. an off-screen position); replaces --start-maximized.
     window_args: list = field(default_factory=list)
 
 
@@ -104,8 +100,6 @@ class AgentBrowser:
         self._pw = await async_playwright().start()
         launch = dict(
             headless=c.headless,
-            channel=c.channel if not c.executable_path else None,
-            executable_path=c.executable_path,
             args=LEAN_ARGS + (c.window_args or ([] if c.headless else ["--start-maximized"])),
         )
         # Headed pages follow the real window size; headless gets a fixed viewport.

@@ -114,8 +114,6 @@ async def jsonl(b: AgentBrowser):
 async def main():
     ap = argparse.ArgumentParser(prog="agentbrowser")
     ap.add_argument("--jsonl", action="store_true", help="agent mode: JSON lines on stdio")
-    ap.add_argument("--channel", default="chrome",
-                    help="chrome | msedge | bundled (Playwright's own Chromium)")
     ap.add_argument("--full", action="store_true", help="load images/fonts/media too")
     ap.add_argument("--headed", action="store_true",
                     help="show a normal browser window (address bar, tabs); loads images too")
@@ -123,7 +121,6 @@ async def main():
                     help="headed mode without the in-page 1Password button")
     a = ap.parse_args()
     cfg = BrowserConfig(
-        channel=None if a.channel == "bundled" else a.channel,
         headless=not a.headed,
         lean=not (a.full or a.headed),
     )

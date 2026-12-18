@@ -1,18 +1,69 @@
-# agentbrowser
+# AgentBrowser
 
-A headless Chromium browser for agents, with optional 1Password autofill.
+Every mode uses Chromium managed by Playwright. No separate browser install is required.
 
-## Setup
-    python -m venv C:\venvs\agentbrowser        # keep the venv on a short path
-    C:\venvs\agentbrowser\Scripts\pip install -r requirements.txt
-    # optional, to use Playwright's own Chromium instead of installed Chrome:
-    C:\venvs\agentbrowser\Scripts\playwright install chromium
+## Ubuntu 24.04 and WSL2
+
+From PowerShell, enter Ubuntu with `wsl -d Ubuntu-24.04`. For a fresh installation,
+run the following in Ubuntu.
+
+```bash
+sudo apt update
+sudo apt install -y git python3-venv python3-tk
+git clone https://github.com/josephsaldutti1/browser.git ~/browser
+cd ~/browser
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+python -m playwright install --with-deps chromium
+```
+
+Repeat the last command after upgrading Playwright.
+
+## Local tests
+
+In a new Ubuntu terminal, activate the environment and run the offline checks.
+They use temporary profiles and require no model key or vault.
+
+```bash
+cd ~/browser
+source .venv/bin/activate
+python -m unittest -v test_browser
+python test_autofill.py
+```
+
+The form test should report `OK`. The fake vault should print
+`secret in snapshot? False` and empty fills for the unrelated domain and denied request.
+
+For live navigation, run `python -m agentbrowser`, enter `goto example.com`,
+look for **Example Domain**, then enter `quit`. Add `--headed --no-button` for
+a visible Chromium window. GUI modes need WSLg or a Linux graphical desktop.
+
+## Agent on Linux
+
+Set `HF_TOKEN` for the default Hugging Face model or `ANTHROPIC_API_KEY` for
+Claude in your Ubuntu shell. Model calls may incur charges. To try Claude,
+enter the key at the hidden prompt.
+
+```bash
+read -rsp 'Anthropic API key: ' ANTHROPIC_API_KEY
+echo
+export ANTHROPIC_API_KEY
+python -m agentbrowser.agent --model sonnet --headless --start https://example.com "Report the page title"
+```
+
+- `python -m agentbrowser.agent_app` opens the agent window. Choose a model matching your key.
+- `python -m agentbrowser.app` opens the persistent browser.
+- `python -m agentbrowser.remote` runs the optional phone server on all interfaces. WSL networking may limit LAN access. Keep its link private.
+
+Linux settings and profiles live in `~/AgentBrowser` by default. Override with
+`AGENTBROWSER_HOME`. Windows profiles and desktop 1Password integrations are separate.
 
 ## Run
     python -m agentbrowser            # human REPL: goto example.com, click e1, type e3 hello
     python -m agentbrowser --jsonl    # agent mode: JSON lines on stdin/stdout
 Flags: `--headed` (visible window with address bar and tabs; commands act on the tab in front),
-`--channel chrome|msedge|bundled`, `--full` (load images/fonts/media).
+`--full` (load images/fonts/media).
 
 Agent protocol: `{"id":1,"cmd":"goto","args":{"url":"example.com"}}`.
 Each response is a snapshot: url, title, page text, and interactive elements with refs (e1, e2, ...).
@@ -38,6 +89,13 @@ secret per-session token). Turn it off with `--no-button`.
 `test_autofill.py` runs the whole flow offline with a fake vault.
 
 ## Windows app
+
+For Windows source runs, install the packages in a Python environment with
+`python -m pip install -r requirements.txt`, then run
+`python -m playwright install chromium`. The PowerShell launchers also check
+for the managed browser. For a packaged build, install the matching browser
+under the account running the app.
+
 - `agentbrowser/app.py` is the desktop entry point: a window with no console, a saved profile
   (stay signed in), the 1Password button, and it quits when the window or its last tab is closed.
   Settings, profile and log are in `%USERPROFILE%\AgentBrowser\`.
@@ -48,7 +106,7 @@ secret per-session token). Turn it off with `--no-button`.
 - Install: `powershell -ExecutionPolicy Bypass -File install.ps1 -Source dist\AgentBrowser`
   copies it to `%USERPROFILE%\AgentBrowser\app` and adds Desktop + Start Menu shortcuts.
 
-## Testing changes from source (no rebuild)
+## Windows source runs
     powershell -ExecutionPolicy Bypass -File .\run-dev.ps1          # or add -Fresh to wipe the dev profile
 Runs `agentbrowser.app` from this folder in seconds. It uses its own settings/profile
 (`%USERPROFILE%\AgentBrowser-dev`) and its own taskbar button, so it can run next to the
@@ -56,7 +114,7 @@ installed app; the log prints in the terminal; close the window or press Ctrl-C 
 First run creates `%USERPROFILE%\AgentBrowser\dev-venv` (a minute or two). Rebuild and
 reinstall only when you want the change in the installed app.
 
-## Claude agent
+## Windows agent
     powershell -ExecutionPolicy Bypass -File .\run-agent.ps1 "Sign in to amazon.com and open my orders"
     ... -Headless          # no browser window
     ... -Start <url>       # open a page first
