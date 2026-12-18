@@ -1,5 +1,10 @@
 # AgentBrowser
 
+**Native iPhone app** · [Source and Windows-to-TestFlight guide](ios-native/README.md) · [Unsigned build status](https://github.com/josephsaldutti1/browser/actions/workflows/ios.yml)
+
+The native SwiftUI app uses a persistent WebKit tab and a device-only Keychain entry.
+It is a separate installation from the desktop browser, phone remote and extension.
+
 Desktop modes use Chromium managed by Playwright. For an experimental agent
 running in the active browser tab on iPhone, see [iOS extension setup](ios/README.md).
 
