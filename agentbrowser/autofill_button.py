@@ -68,8 +68,8 @@ _BUTTON_JS = r"""
 
     // Show the button only while the page has a login-looking field.
     const hasLogin = () => [...document.querySelectorAll('input')].some(el =>
-      el.type === 'password' || /username|email|one-time-code/.test(el.autocomplete || '') ||
-      /user|login|sign.?in|identifier/i.test((el.name || '') + ' ' + (el.id || '')));
+      el.type === 'password' || el.type === 'email' || /username|email|one-time-code/.test(el.autocomplete || '') ||
+      /user|e-?mail|login|sign.?in|identifier/i.test((el.name || '') + ' ' + (el.id || '')));
     const tick = () => {
       if (!host.isConnected) document.documentElement.appendChild(host);
       host.style.display = hasLogin() ? 'block' : 'none';

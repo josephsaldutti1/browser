@@ -128,7 +128,8 @@ def main() -> None:
     logging.basicConfig(handlers=handlers, level=logging.INFO,
                         format="%(asctime)s %(levelname)s %(message)s")
     cfg = load_config()
-    if "op_account" not in cfg:
+    from .onepassword_fill import windows_python
+    if "op_account" not in cfg and not windows_python():
         cfg = first_run_setup(cfg)
     try:
         asyncio.run(run(cfg))

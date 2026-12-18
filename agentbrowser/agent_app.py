@@ -142,9 +142,10 @@ class Worker:
             ok = await self.app.dialog(lambda: messagebox.askyesno("Allow?", q, parent=self.app.root))
             self.app.log(f"you {'allowed' if ok else 'declined'}: {q}", "dim")
             return "y" if ok else "n"
+        await self.session.set_window(show=True)
         q = prompt.replace("[agent asks]", "").rstrip("> \n").strip()
         ans = await self.app.dialog(
-            lambda: simpledialog.askstring("Claude asks", q, parent=self.app.root))
+            lambda: simpledialog.askstring("AgentBrowser asks", q, parent=self.app.root))
         return ans or ""
 
     async def _approve(self, title: str, url: str, fields: list[str]) -> bool:

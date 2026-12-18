@@ -62,7 +62,11 @@ class AgentSession:
                                        user_data_dir=str(self.profile), window_args=OFFSCREEN))
         try:
             await b.start()
+            from .autofill_button import install
+            from .onepassword_fill import OnePasswordAutofill
+            await install(b, OnePasswordAutofill.connect)
         except Exception as e:
+            await b.close()
             if "existing browser session" in str(e) or "ProcessSingleton" in str(e):
                 raise RuntimeError("The agent browser profile is already in use: close the "
                                    "other AgentBrowser agent (desktop app or phone server).") from e

@@ -57,7 +57,7 @@ python -m agentbrowser.agent --model sonnet --headless --start https://example.c
 - `python -m agentbrowser.remote` runs the optional phone server on all interfaces. WSL networking may limit LAN access. Keep its link private.
 
 Linux settings and profiles live in `~/AgentBrowser` by default. Override with
-`AGENTBROWSER_HOME`. Windows profiles and desktop 1Password integrations are separate.
+`AGENTBROWSER_HOME`. Linux and Windows browser profiles are separate.
 
 ### Windows 1Password from WSL
 
@@ -101,8 +101,8 @@ This checks the token with Hugging Face without running inference. It does not
 check provider credits or inference permissions. Run `python -m agentbrowser.agent_app`
 and choose a Hugging Face model to try a task. Each new task can trigger a CLI
 lookup. The desktop app controls when approval is required. The token is passed
-in process memory to the Python client. This does not set a shell variable,
-fill a web page or connect the separate website autofill SDK to Windows.
+in process memory to the Python client. This does not set a shell variable
+or fill a web page. Website login uses the separate SDK setup below.
 
 ## Run
     python -m agentbrowser            # human REPL: goto example.com, click e1, type e3 hello
@@ -115,23 +115,44 @@ Each response is a snapshot: url, title, page text, and interactive elements wit
 Commands: goto back forward snapshot click type select press screenshot tabs new_tab switch_tab evaluate autofill.
 
 ## 1Password autofill
-`autofill` finds the login form, matches a Login item by its website (respecting 1Password's
-"Never" / "Exact domain" settings), asks *you* on the console to approve, fills the fields
-directly in Chromium, and returns only the names of the fields it filled. The agent never sees a value.
-It works only on HTTPS pages.
 
-Auth (official `onepassword-sdk`):
-- `OP_ACCOUNT=<account name>`: the 1Password desktop app prompts you to authorize. Turn on
-  Settings > Developer > "Integrate with other apps".
-- `OP_SERVICE_ACCOUNT_TOKEN=...`: a service account limited to the vaults you choose
-  (for unattended runs; use a dedicated "Agent" vault).
+The desktop agent and headed browser include a blue **1Password** button
+on login pages. The agent can also request a fill through its autofill tool.
+The SDK matches Login items by website and respects Never and Exact Domain.
+The page must use HTTPS on port 443 with a same-origin form. If a site asks
+for an email and password on separate screens, approve each step separately.
+The tool returns the item title and filled field names, without their values.
 
-In `--headed` mode a blue "🔑 1Password" button appears at the bottom right of any page with
-a login form. Clicking it fills the form; your click is the approval. If several logins match,
-it lists them to pick from. Page scripts can't press it (closed shadow root, trusted clicks only,
-secret per-session token). Turn it off with `--no-button`.
+### WSL using the Windows desktop app
 
-`test_autofill.py` runs the whole flow offline with a fake vault.
+Enable **Settings → Developer → Integrate with other apps** in 1Password
+on Windows. The Windows Python environment must have `onepassword-sdk`
+installed. The helper reads the account name from `op_account` in
+`%USERPROFILE%\AgentBrowser\config.json`. Set the path to that Python
+interpreter in Ubuntu once, adjusting the example to your installation.
+
+```bash
+mkdir -p ~/.config/agentbrowser
+printf '%s\n' '/mnt/c/Users/YOUR_NAME/AgentBrowser/dev-venv/Scripts/python.exe' > ~/.config/agentbrowser/windows-python
+```
+
+Windows may request SDK authorization. A separate Windows dialog asks you
+to approve the login item, site and requested fields before the SDK reads
+the login. This also applies to button clicks and phone requests. Approval
+requires someone at the Windows desktop. Approved values pass to the local
+WSL app in memory for filling. The app does not submit the form as part of
+autofill. When testing, use a matching website on the saved Login item.
+For example, use `https://www.amazon.com` for the US Amazon sign-in page.
+
+### Other configurations
+
+Native desktop SDK setups use `OP_ACCOUNT`. An explicit
+`OP_SERVICE_ACCOUNT_TOKEN` selects the service account instead of the Windows
+bridge. The CLI browser accepts `--headed --no-button` to hide the button.
+
+`python test_autofill.py` runs offline with a fake vault. Use
+`python -m unittest -v test_windows_autofill` to test the button and tool
+with simulated forms and approvals on a graphical desktop.
 
 ## Windows app
 
