@@ -1,6 +1,7 @@
 """Resolve the HF credential outside Chromium and the model conversation."""
 import json
 import os
+import re
 from pathlib import Path
 import subprocess
 import sys
@@ -22,9 +23,45 @@ def _op_error(stderr, code):
     return f"1Password CLI failed (exit {code}). Check desktop integration and the selected field."
 
 
+def _extract_token(data, label=None):
+    """Recognize named API credentials and ignore unrelated plain text."""
+    if isinstance(data, dict) and "fields" in data:
+        data = data["fields"]
+    fields = data if isinstance(data, list) else [data]
+    candidates = set()
+    matched = False
+    for field in fields:
+        if isinstance(field, str):
+            field = {"value": field}
+        if not isinstance(field, dict):
+            continue
+        name = field.get("label") or field.get("id") or ""
+        if label and name and name.casefold() != label.casefold():
+            continue
+        key = re.sub("[^a-z0-9]", "", name.casefold())
+        named = key in {"credential", "apikey", "apitoken", "token", "hftoken", "hfbrowser", "accesstoken"}
+        if not (label or named) and field.get("type", "").upper() == "STRING":
+            continue
+        matched = True
+        value = field.get("value")
+        if isinstance(value, str) and re.fullmatch(r"hf_[A-Za-z0-9_-]+", value.strip()):
+            candidates.add(value.strip())
+    if len(candidates) == 1:
+        return next(iter(candidates))
+    if candidates:
+        raise RuntimeError("Multiple Hugging Face tokens matched. Set HF_OP_FIELD or HF_OP_REF.")
+    if not matched:
+        raise RuntimeError("No matching 1Password field. Set HF_OP_FIELD to the exact field label.")
+    raise RuntimeError("No matching field contains a standalone hf_ token. Check the field in 1Password.")
+
+
 def _read_op(cli, ref):
+    label = None if ref else os.getenv("HF_OP_FIELD")
+    if label and "," in label:
+        raise RuntimeError("Use HF_OP_REF for field labels containing commas.")
+    selector = f"label={label}" if label else "type=concealed,type=string"
     args = (["read", ref] if ref else
-            ["item", "get", "HF_BROWSER", "--fields", "type=concealed",
+            ["item", "get", "HF_BROWSER", "--fields", selector,
              "--format=json", "--reveal"])
     try:
         result = subprocess.run([cli, *args], capture_output=True, timeout=120,
@@ -42,13 +79,7 @@ def _read_op(cli, ref):
         data = raw if ref else json.loads(raw)
     except ValueError:
         raise RuntimeError("Unexpected 1Password output. Set HF_OP_REF to the exact field.") from None
-    fields = data if isinstance(data, list) else [data]
-    values = [f.get("value") if isinstance(f, dict) else f for f in fields]
-    tokens = [v.strip() for v in values if isinstance(v, str) and v.strip().startswith("hf_")]
-    if len(tokens) != 1:
-        raise RuntimeError("Expected one concealed Hugging Face token in HF_BROWSER. "
-                           "Set HF_OP_REF to the exact op://vault/item/field reference.")
-    return tokens[0]
+    return _extract_token(data, label)
 
 
 def _cli_path():

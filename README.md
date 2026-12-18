@@ -73,8 +73,12 @@ command -v op.exe > ~/.config/agentbrowser/op-path
 ```
 
 The file holds only the executable path. When configured, Hugging Face requests
-use the Windows CLI to look for a single concealed field starting with `hf_`
-on the item named `HF_BROWSER`. For duplicate titles, secure notes or custom fields,
+use the Windows CLI to find a standalone `hf_` token in `HF_BROWSER`.
+The app checks named token fields such as `credential` or `API key` (including
+text fields) and concealed fields. Multiple distinct tokens require an explicit selection. To select a specific field,
+run `export HF_OP_FIELD='credential'` or `export HF_OP_FIELD='API key'` before
+starting the app. Use the exact label, never the token. For duplicate item
+titles or fields in sections, `HF_OP_REF` takes precedence. To use it,
 set the exact secret reference in the launching shell, for example
 `export HF_OP_REF='op://Private/HF_BROWSER/token'`. Use your actual vault and field.
 A declined or failed lookup stops the request even if HF_TOKEN is set.

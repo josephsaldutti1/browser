@@ -25,7 +25,7 @@ class AuthTest(TestCase):
         self.assertNotIn("hf_mock", str(err.exception))
 
     def test_ambiguous(self, run, *_):
-        run.return_value = subprocess.CompletedProcess([], 0, b'[{"value":"hf_a"},{"value":"hf_b"}]')
+        run.return_value = subprocess.CompletedProcess([], 0, b'[{"label":"credential","value":"hf_a"},{"type":"CONCEALED","value":"hf_b"}]')
         with self.assertRaises(RuntimeError):
             hf_token()
 
@@ -66,3 +66,27 @@ class AuthTest(TestCase):
                 self.assertIn(expected, str(err.exception))
                 self.assertIn("HF_BROWSER", str(err.exception))
                 self.assertNotIn("hf_mock", str(err.exception))
+
+    def test_api_fields(self, run, *_):
+        for name in ("credential", "API key", "api_key"):
+            with self.subTest(name=name):
+                import json
+                payload = {"fields": [
+                    {"label": name, "type": "STRING", "value": " hf_mock "},
+                    {"label": "username", "type": "STRING", "value": "hf_other"},
+                ]}
+                run.return_value = subprocess.CompletedProcess([], 0, json.dumps(payload).encode())
+                self.assertEqual(hf_token(), "hf_mock")
+                self.assertIn("type=concealed,type=string", run.call_args.args[0])
+
+    @patch.dict("os.environ", {"HF_OP_FIELD": "API key"})
+    def test_field_label(self, run, *_):
+        run.return_value = subprocess.CompletedProcess([], 0, b'{"label":"API key","value":"hf_mock"}')
+        self.assertEqual(hf_token(), "hf_mock")
+        self.assertIn("label=API key", run.call_args.args[0])
+
+    def test_reject_extra_text(self, run, *_):
+        run.return_value = subprocess.CompletedProcess([], 0, b'{"value":"hf_mock plus notes"}')
+        with self.assertRaises(RuntimeError) as err:
+            hf_token()
+        self.assertNotIn("hf_mock", str(err.exception))
