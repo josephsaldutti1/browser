@@ -1,0 +1,11 @@
+{
+  "manifest_version": 3,
+  "name": "AgentBrowser",
+  "version": "0.1.0",
+  "description": "Work with the current tab using Hugging Face. Sign in directly with your browser.",
+  "icons": {"512": "icon.png"},
+  "action": {"default_popup": "panel.html", "default_title": "AgentBrowser", "default_icon": "icon.png"},
+  "permissions": ["activeTab", "scripting"],
+  "host_permissions": ["https://router.huggingface.co/*"],
+  "content_security_policy": {"extension_pages": "script-src 'self'; object-src 'none'; connect-src https://router.huggingface.co"}
+}

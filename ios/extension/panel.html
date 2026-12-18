@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>AgentBrowser</title>
+<link rel="stylesheet" href="panel.css">
+<header><img src="icon.png" alt="" width="34" height="34"><strong>AgentBrowser</strong><span id="badge">Ready</span></header>
+<main>
+<div class="tab"><span aria-hidden="true">◎</span><b id="site">Current tab</b><button id="check">Check tab</button></div>
+<label for="task">What should I do?</label>
+<textarea id="task" rows="3" maxlength="1400" placeholder="Find three avocados from Whole Foods and compare prices."></textarea>
+<details open id="settings"><summary>Hugging Face</summary>
+<label for="model">Model</label>
+<select id="model"><option value="deepseek-ai/DeepSeek-V4.1-Flash-1214">DeepSeek V4.1 Flash</option><option value="zai-org/GLM-5.3-Flash">GLM 5.3 Flash</option><option value="Qwen/Qwen4-35B">Qwen4 35B</option></select>
+<label for="token">Access token</label>
+<div class="row"><input type="password" id="token" autocomplete="current-password" autocapitalize="off" spellcheck="false" placeholder="AutoFill or paste from 1Password"><button id="clear">Clear</button></div>
+<p>Use iOS AutoFill → Passwords or paste the token. It stays in this panel until cleared or closed.</p>
+</details>
+<p id="notice">Run sends your request, visible page text and control labels to Hugging Face and its inference provider. Usage may cost credits.</p>
+<button id="run">Run on this tab</button>
+<section id="review" hidden><b id="proposal"></b><div class="row"><button id="deny">Cancel</button><button id="allow">Approve</button></div></section>
+<section id="status" role="status" aria-live="polite">Sign in on the website with 1Password before starting. Check tab works without a token.</section>
+</main>
+<script src="page.js"></script><script src="panel.js"></script>
+</html>

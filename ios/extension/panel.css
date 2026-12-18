@@ -1,0 +1,10 @@
+:root{color-scheme:dark;font:15px/1.4 -apple-system,BlinkMacSystemFont,system-ui,sans-serif;color:#f6f5ff;background:#10101a;--dim:#bbb9cd;--accent:#c4b0ff}
+*{box-sizing:border-box}body{margin:0;width:390px;max-width:100vw;padding:0 16px max(14px,env(safe-area-inset-bottom))}
+header,.row,.tab{display:flex;align-items:center;gap:8px}header{height:62px;border-bottom:1px solid #302d40;font-size:18px;letter-spacing:-.4px}header img{border-radius:10px}
+#badge{font-size:12px;letter-spacing:0;color:#8ce4bf;margin-left:auto}.tab span{color:var(--accent);font-size:24px}.tab b{flex:1;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}.tab{margin:8px 0}
+label,summary{font-weight:600}label{display:block;margin:8px 0 5px}button,input,select,textarea{font:inherit;font-size:16px;border:1px solid #37344d;border-radius:11px;background:#1c1b2b;color:inherit;padding:10px;width:100%;min-width:0}
+textarea{resize:vertical;display:block}button,summary{cursor:pointer}button{width:auto;white-space:nowrap;font-weight:600;font-size:14px;min-height:44px}
+:focus-visible{outline:2px solid var(--accent)}button:disabled{opacity:.55}
+#run,#allow{background:var(--accent);color:#211739;flex:1;border:0}#run{width:100%;font-size:16px}#run.stop{background:#ffb4ad}
+details{padding:12px 0 0}summary{color:var(--accent);min-height:32px}details label{font-size:13px;color:var(--dim)}
+p{font-size:12px;color:var(--dim);margin:7px 0 12px}section{white-space:pre-wrap;overflow-wrap:anywhere;margin-top:12px;padding:12px;border-radius:12px;background:#1b1a29;font-size:14px}#review .row{margin-top:12px}

@@ -1,6 +1,7 @@
 # AgentBrowser
 
-Every mode uses Chromium managed by Playwright. No separate browser install is required.
+Desktop modes use Chromium managed by Playwright. For an experimental agent
+running in the active browser tab on iPhone, see [iOS extension setup](ios/README.md).
 
 ## Ubuntu 24.04 and WSL2
 
