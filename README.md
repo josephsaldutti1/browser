@@ -41,7 +41,7 @@ a visible Chromium window. GUI modes need WSLg or a Linux graphical desktop.
 
 ## Agent on Linux
 
-Set `HF_TOKEN` for the default Hugging Face model or `ANTHROPIC_API_KEY` for
+Configure 1Password below or set `HF_TOKEN` for the default Hugging Face model or `ANTHROPIC_API_KEY` for
 Claude in your Ubuntu shell. Model calls may incur charges. To try Claude,
 enter the key at the hidden prompt.
 
@@ -58,6 +58,37 @@ python -m agentbrowser.agent --model sonnet --headless --start https://example.c
 
 Linux settings and profiles live in `~/AgentBrowser` by default. Override with
 `AGENTBROWSER_HOME`. Windows profiles and desktop 1Password integrations are separate.
+
+### Windows 1Password from WSL
+
+Install the Windows 1Password CLI and enable **Settings → Developer → Integrate
+with 1Password CLI** in the Windows desktop app. Enable Windows Hello in Security
+if desired. In WSL, save the absolute path to the Windows CLI once. If
+`command -v op.exe` finds nothing, use the full Linux path to the Windows
+executable in its place.
+
+```bash
+mkdir -p ~/.config/agentbrowser
+command -v op.exe > ~/.config/agentbrowser/op-path
+```
+
+The file holds only the executable path. When configured, Hugging Face requests
+use the Windows CLI to look for a single concealed field starting with `hf_`
+on the item named `HF_TOKEN`. For duplicate titles, secure notes or custom fields,
+set the exact secret reference in the launching shell, for example
+`export HF_OP_REF='op://Private/HF_TOKEN/token'`. Use your actual vault and field.
+A declined or failed lookup stops the request even if HF_TOKEN is set.
+
+```bash
+python -m agentbrowser.hf_auth
+```
+
+This checks the token with Hugging Face without running inference. It does not
+check provider credits or inference permissions. Run `python -m agentbrowser.agent_app`
+and choose a Hugging Face model to try a task. Each new task can trigger a CLI
+lookup. The desktop app controls when approval is required. The token is passed
+in process memory to the Python client. This does not set a shell variable,
+fill a web page or connect the separate website autofill SDK to Windows.
 
 ## Run
     python -m agentbrowser            # human REPL: goto example.com, click e1, type e3 hello

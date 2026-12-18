@@ -8,7 +8,7 @@ typeable elements). It never sees passwords: logins go through the `autofill`
 tool, which asks YOU (in this terminal) before 1Password fills anything.
 Clicks that look like buying, paying, sending or deleting also need your OK.
 
-Credentials: HF_TOKEN for Hugging Face models (token with "Make calls to Inference
+Credentials: 1Password or HF_TOKEN for Hugging Face models (token with "Make calls to Inference
 Providers"), ANTHROPIC_API_KEY for Claude.
 1Password: OP_ACCOUNT, or "op_account" in %USERPROFILE%\\AgentBrowser\\config.json.
 """
@@ -324,10 +324,8 @@ class BrowserAgent:
     def _hf_client(self):
         if self._hf is None:
             from huggingface_hub import InferenceClient
-            token = os.environ.get("HF_TOKEN")
-            if not token:
-                raise RuntimeError("No Hugging Face token: set HF_TOKEN (see README).")
-            self._hf = InferenceClient(api_key=token)
+            from .hf_auth import hf_token
+            self._hf = InferenceClient(api_key=hf_token())
         return self._hf
 
     @staticmethod
@@ -339,7 +337,7 @@ class BrowserAgent:
             m["content"] = m["content"].split("\n", 1)[0] + "  (older page snapshot removed)"
 
     async def _run_hf(self, task: str) -> str:
-        client = self._hf_client()
+        client = await asyncio.to_thread(self._hf_client)
         tools = [{"type": "function", "function": {"name": t["name"], "description": t["description"],
                                                    "parameters": t["input_schema"]}} for t in TOOLS]
         messages = [{"role": "system", "content": SYSTEM}, {"role": "user", "content": task}]
