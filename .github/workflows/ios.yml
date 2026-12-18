@@ -1,0 +1,30 @@
+name: iPhone build
+on:
+  push:
+    paths: ['ios-native/**', '.github/workflows/ios.yml']
+  pull_request:
+    paths: ['ios-native/**', '.github/workflows/ios.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  simulator:
+    runs-on: macos-26
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: ios-native
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Generate iPhone project
+        run: |
+          command -v xcodegen || brew install xcodegen
+          xcodegen generate
+      - name: Compile simulator and device
+        run: |
+          set -o pipefail
+          for target in 'iOS Simulator' 'iOS'; do
+            xcodebuild -project AgentBrowser.xcodeproj -scheme AgentBrowser -configuration Release -destination "generic/platform=$target" CODE_SIGNING_ALLOWED=NO build | tee -a "$RUNNER_TEMP/build.log"
+          done

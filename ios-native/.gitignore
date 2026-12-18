@@ -1,0 +1,9 @@
+*.xcodeproj/
+DerivedData/
+build/
+*.ipa
+*.p8
+*.p12
+*.mobileprovision
+*.pem
+.env*
