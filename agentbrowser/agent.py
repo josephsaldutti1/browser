@@ -25,6 +25,7 @@ from pathlib import Path
 import anthropic
 
 from .browser import AgentBrowser, BrowserConfig
+from .signin import SignInBlocked, password_fallback
 
 # Picker name -> model id. Ids with a "/" are Hugging Face models (Inference Providers
 # router, cheapest provider that supports tools); the rest are Claude.
@@ -96,9 +97,11 @@ Rules:
   autofill, continue, then autofill again.
 - If a page offers several ways forward (e.g. "sign in with a passkey" vs
   "password"), pick the one that fits the task; prefer password sign-in, since
-  autofill can fill passwords but not passkeys.
+  autofill can fill passwords but not passkeys. Never select a passkey on Amazon.
+  If the browser cancelled a passkey request, choose "Use your password" or
+  "Try another way", then use autofill. If no alternative exists, stop and explain.
 - If you need information or a decision only the user has (which account, a code
-  sent to their phone, a CAPTCHA), use `ask_user`.
+  sent to their phone, a CAPTCHA), stop and explain the required manual step.
 - Don't buy, pay, send messages, post, or delete anything unless the task says
   to. The user is asked to confirm such clicks anyway.
 - When the task is done, or can't be done, stop calling tools and reply with a
@@ -195,6 +198,9 @@ class BrowserAgent:
         self.last_snapshot: dict | None = None
         self._op = None
         self.pick_item = pick_item
+        self._fallbacks = 0
+        self._unchanged = 0
+        self._skip_batch = False
 
     # ---- tools -------------------------------------------------------------
     async def _autofill(self, item_title: str):
@@ -209,7 +215,44 @@ class BrowserAgent:
                 return e
         return None
 
+    async def _fallback_result(self):
+        self._skip_batch = True
+        self._unchanged = 0
+        self._fallbacks += 1
+        if self._fallbacks > 2:
+            raise SignInBlocked("Amazon repeatedly requested a passkey. Password sign-in did not complete.")
+        self.log("Cancelled Amazon passkey request. Checking for password sign-in.")
+        await asyncio.sleep(0.3)
+        self.last_snapshot = await self.b.snapshot()
+        return ("Passkey request cancelled. Use password sign-in or Try another way. "
+                "Do not retry passkeys. Stop if no password option exists.\n" + render(self.last_snapshot), False)
+
     async def run_tool(self, name: str, args: dict) -> tuple[str, bool]:
+        if self._skip_batch:
+            return "Skipped stale action. Plan from the refreshed snapshot.", True
+        if await password_fallback(self.b.page):
+            return await self._fallback_result()
+        before = self.last_snapshot
+        try:
+            result = await self._perform_tool(name, args)
+        except Exception:
+            if await password_fallback(self.b.page):
+                return await self._fallback_result()
+            raise
+        if await password_fallback(self.b.page):
+            return await self._fallback_result()
+        after = self.last_snapshot
+        if before != after:
+            self._unchanged = 0
+        elif before and name in ("click", "press") and not result[1]:
+            context = before["url"].split("?")[0] + " " + before["title"]
+            if re.search(r"sign[ -]?in|log[ -]?in|passkey|password|/ap/", context, re.I):
+                self._unchanged += 1
+                if self._unchanged >= 2:
+                    raise SignInBlocked("Sign-in did not advance after two actions. A browser prompt may be blocking it.")
+        return result
+
+    async def _perform_tool(self, name: str, args: dict) -> tuple[str, bool]:
         """Returns (text for Claude, is_error)."""
         b = self.b
         if name == "goto":
@@ -220,6 +263,9 @@ class BrowserAgent:
             el = self._element(args["ref"])
             if el is None:
                 return "No such ref in the latest snapshot; take a new snapshot.", True
+            if self._fallbacks and re.search(r"^(?:use (?:a |your )?passkey|sign in with (?:a |your )?passkey)$",
+                                             (el["label"] or "").strip(), re.I):
+                return "Passkey cancelled. Choose password sign-in or stop.", True
             if RISKY.search(el["label"] or ""):
                 ok = (await self.ask(f"\n[agent] The agent wants to click \"{el['label']}\" on "
                                      f"{b.page.url}. Allow? [y/N] ")).lower() in ("y", "yes")
@@ -264,12 +310,19 @@ class BrowserAgent:
 
     # ---- loop --------------------------------------------------------------
     async def run(self, task: str) -> str:
+        try:
+            return await self._run_task(task)
+        except SignInBlocked as exc:
+            return f"Stopped: {exc}"
+
+    async def _run_task(self, task: str) -> str:
         if is_hf(self.model):
             return await self._run_hf(task)
         if self.client is None:
             self.client = anthropic.Anthropic()
         messages = [{"role": "user", "content": task}]
         for step in range(1, self.max_steps + 1):
+            self._skip_batch = False
             response = await asyncio.to_thread(
                 self.client.beta.messages.create,
                 model=self.model,
@@ -311,6 +364,8 @@ class BrowserAgent:
                 self.log(f"  [{step}] {tu.name} {json.dumps(shown) if shown else ''}")
                 try:
                     text, is_error = await self.run_tool(tu.name, tu.input)
+                except SignInBlocked:
+                    raise
                 except Exception as ex:
                     text, is_error = f"Error: {ex}", True
                 if is_error:
@@ -345,6 +400,7 @@ class BrowserAgent:
         price = await asyncio.to_thread(hf_price, self.model)
         name = self.model.split("/")[-1]
         for step in range(1, self.max_steps + 1):
+            self._skip_batch = False
             self._trim(messages)
             while True:
                 try:
@@ -391,6 +447,8 @@ class BrowserAgent:
                     self.log(f"  [{step}] {c.function.name} {json.dumps(shown) if shown else ''}")
                     try:
                         text, is_error = await self.run_tool(c.function.name, args)
+                    except SignInBlocked:
+                        raise
                     except Exception as ex:
                         text, is_error = f"Error: {type(ex).__name__}: {ex}", True
                 if is_error:
@@ -422,7 +480,7 @@ async def main_async(a) -> None:
         acct = _op_account_from_config()
         if acct:
             os.environ["OP_ACCOUNT"] = acct
-    cfg = BrowserConfig(headless=a.headless, lean=a.headless,
+    cfg = BrowserConfig(headless=a.headless, lean=a.headless, watch_signin=True,
                         user_data_dir=a.profile or None)
     async with AgentBrowser(cfg) as b:
         if a.start:

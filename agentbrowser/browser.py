@@ -81,6 +81,7 @@ class BrowserConfig:
     user_data_dir: str | None = None
     # Extra Chromium window flags (e.g. an off-screen position); replaces --start-maximized.
     window_args: list = field(default_factory=list)
+    watch_signin: bool = False
 
 
 class AgentBrowser:
@@ -111,6 +112,15 @@ class AgentBrowser:
         else:
             self._browser = await self._pw.chromium.launch(**launch)
             self.context = await self._browser.new_context(**ctx)
+        if c.watch_signin:
+            from .signin import WATCH
+            await self.context.add_init_script(WATCH)
+            for page in self.context.pages:
+                for frame in page.frames:
+                    try:
+                        await frame.evaluate(WATCH)
+                    except Exception:
+                        pass
         self.context.on("close", lambda _: self.closed.set())
         self.context.set_default_timeout(c.timeout_ms)
         if c.lean:

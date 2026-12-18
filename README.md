@@ -123,6 +123,20 @@ The page must use HTTPS on port 443 with a same-origin form. If a site asks
 for an email and password on separate screens, approve each step separately.
 The tool returns the item title and filled field names, without their values.
 
+### Amazon password sign-in
+
+Agent sessions on the US Amazon sign-in pages at `amazon.com/ap/` and
+`www.amazon.com/ap/` automatically cancel interactive passkey sign-in
+requests before Chromium opens the chooser. The agent refreshes its view,
+discards pending actions from that batch and looks for password sign-in.
+It stops after repeated passkey requests or two clicks or key presses on
+an unchanged sign-in screen. A required passkey or human verification can
+still prevent completion. The standalone browser, passkey registration and
+conditional autofill suggestions keep their usual behavior.
+
+Run `python -m unittest -v test_signin` for offline Chromium tests with
+simulated sign-in pages.
+
 ### WSL using the Windows desktop app
 
 Enable **Settings → Developer → Integrate with other apps** in 1Password

@@ -59,7 +59,7 @@ class AgentSession:
         self.log("starting browser ...", "dim")
         self.profile.mkdir(parents=True, exist_ok=True)
         b = AgentBrowser(BrowserConfig(headless=False, lean=False,
-                                       user_data_dir=str(self.profile), window_args=OFFSCREEN))
+                                       user_data_dir=str(self.profile), window_args=OFFSCREEN, watch_signin=True))
         try:
             await b.start()
             from .autofill_button import install
