@@ -84,7 +84,7 @@ final class Browser: NSObject, ObservableObject, WKNavigationDelegate, WKUIDeleg
     private func refresh() {
         progress = web.estimatedProgress
         host = web.url?.host ?? ""
-        hasPage = web.url != nil
+        hasPage = web.url?.scheme == "https"
         back = web.canGoBack
         forward = web.canGoForward
     }
@@ -113,7 +113,7 @@ final class Browser: NSObject, ObservableObject, WKNavigationDelegate, WKUIDeleg
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         refresh()
-        address = web.url?.absoluteString ?? ""
+        address = hasPage ? (web.url?.absoluteString ?? "") : ""
         if let origin { UserDefaults.standard.set(origin, forKey: "lastOrigin") }
     }
 

@@ -14,7 +14,13 @@ targets:
   AgentBrowser:
     type: application
     platform: iOS
-    sources: [AgentBrowser]
+    sources:
+      - path: AgentBrowser
+        excludes: [Page.js, PrivacyInfo.xcprivacy]
+      - path: AgentBrowser/Page.js
+        buildPhase: resources
+      - path: AgentBrowser/PrivacyInfo.xcprivacy
+        buildPhase: resources
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.josephsaldutti1.agentbrowser

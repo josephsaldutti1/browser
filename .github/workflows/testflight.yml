@@ -1,0 +1,53 @@
+name: TestFlight upload
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  upload:
+    if: github.ref == 'refs/heads/main'
+    runs-on: macos-26
+    timeout-minutes: 30
+    environment: testflight
+    defaults:
+      run:
+        working-directory: ios-native
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Prepare build tools
+        run: |
+          set -euo pipefail
+          command -v xcodegen || brew install xcodegen
+          python3 -m venv "$RUNNER_TEMP/signing"
+          "$RUNNER_TEMP/signing/bin/pip" install --quiet codemagic-cli-tools==0.73.3
+          echo "$RUNNER_TEMP/signing/bin" >> "$GITHUB_PATH"
+          sed -i '' "s/CURRENT_PROJECT_VERSION: 1$/CURRENT_PROJECT_VERSION: ${GITHUB_RUN_NUMBER}/" project.yml
+          xcodegen generate
+      - name: Provision the registered bundle ID
+        env:
+          APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          APP_STORE_CONNECT_KEY_IDENTIFIER: ${{ secrets.APP_STORE_CONNECT_KEY_IDENTIFIER }}
+          APP_STORE_CONNECT_PRIVATE_KEY: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}
+          CERTIFICATE_PRIVATE_KEY: ${{ secrets.CERTIFICATE_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          : "${APP_STORE_CONNECT_ISSUER_ID:?Configure the testflight environment secrets}"
+          : "${APP_STORE_CONNECT_KEY_IDENTIFIER:?Missing key ID}"
+          : "${APP_STORE_CONNECT_PRIVATE_KEY:?Missing App Store Connect key}"
+          : "${CERTIFICATE_PRIVATE_KEY:?Missing certificate key}"
+          keychain initialize
+          app-store-connect fetch-signing-files com.josephsaldutti1.agentbrowser --type IOS_APP_STORE --strict-match-identifier --create
+          keychain add-certificates
+      - name: Archive and sign the app
+        run: |
+          set -euo pipefail
+          xcode-project use-profiles --project AgentBrowser.xcodeproj
+          xcode-project build-ipa --project AgentBrowser.xcodeproj --scheme AgentBrowser --config Release
+      - name: Upload build to App Store Connect
+        env:
+          APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          APP_STORE_CONNECT_KEY_IDENTIFIER: ${{ secrets.APP_STORE_CONNECT_KEY_IDENTIFIER }}
+          APP_STORE_CONNECT_PRIVATE_KEY: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}
+        run: app-store-connect publish --path "build/ios/ipa/*.ipa"
