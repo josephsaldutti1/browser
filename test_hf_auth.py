@@ -16,7 +16,7 @@ class AuthTest(TestCase):
     def test_item(self, run, *_):
         run.return_value = subprocess.CompletedProcess([], 0, b'{"value":"hf_mock"}')
         self.assertEqual(hf_token(), "hf_mock")
-        self.assertEqual(run.call_args.args[0][:4], ["/windows/op.exe", "item", "get", "HF_TOKEN"])
+        self.assertEqual(run.call_args.args[0][:4], ["/windows/op.exe", "item", "get", "HF_BROWSER"])
 
     def test_denial_no_fallback(self, run, *_):
         run.return_value = subprocess.CompletedProcess([], 1, b"", b"hf_mock")
@@ -29,11 +29,11 @@ class AuthTest(TestCase):
         with self.assertRaises(RuntimeError):
             hf_token()
 
-    @patch.dict("os.environ", {"HF_OP_REF": "op://Private/HF_TOKEN/token"})
+    @patch.dict("os.environ", {"HF_OP_REF": "op://Private/HF_BROWSER/token"})
     def test_specific_field(self, run, *_):
         run.return_value = subprocess.CompletedProcess([], 0, b"hf_mock\r\n")
         self.assertEqual(hf_token(), "hf_mock")
-        self.assertEqual(run.call_args.args[0][1:], ["read", "op://Private/HF_TOKEN/token"])
+        self.assertEqual(run.call_args.args[0][1:], ["read", "op://Private/HF_BROWSER/token"])
 
     def test_unconfigured(self, run, path):
         path.return_value.is_file.return_value = False
